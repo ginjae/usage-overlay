@@ -84,11 +84,13 @@ Settings is laid out like System Settings. Search the sidebar to find the pane f
 | **General** | Launch at login, refresh interval, provider switches and order, CLI locations |
 | **Updates** | Installed version, release notes, automatic checks |
 | **Menu Bar** | Windows, percent left or used, reset time, appearance, tooltip |
-| **Details** | Windows, percent left or used, which lines to show, width |
+| **Details** | Windows, percent left or used, weekly history, which lines to show, width |
 | **Overlay** | Visibility, opacity, click-through, position lock, windows and columns, size, background, Spaces |
 | **Colors** | Level colors and where each starts, provider logo colors |
 
 In **Menu Bar**, **Details**, and **Overlay**, select the windows you want under Claude and Codex. Right-click the **Windows** row for **All** or **Tightest**.
+
+**Settings → Details → Weekly history** records successful weekly readings on your Mac. Charts appear 24 hours after the first reading and stay available across restarts and weekly resets. Each new week starts a fresh line. Turning this setting off hides the charts and pauses recording.
 
 **Codex reset status** shows the latest reset, scheduled announcements, and AI forecasts from [Codex Resets](https://codex-resets.com) in compact rows in the details menu. This experimental feature is on by default; you can turn it off in **Settings → Details → Experimental**. It reads the site's [public status API](https://codex-resets.com/api/docs) with each usage refresh and **Refresh Now**. Click the ↗ line in a row to open the original post, or hover the row to read its text. Forecasts come from this community service and are not confirmed resets; a scheduled time passing does not mean your account has been reset.
 

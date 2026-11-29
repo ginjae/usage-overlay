@@ -83,6 +83,46 @@ final class DetailsLayoutTests: XCTestCase {
         XCTAssertEqual(hosting.frame.height, short)
     }
 
+    func testSavedWeeklyChartAppearsAfterOneDayAndStaysAcrossAnOfflineReset() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = WeeklyHistoryFile(url: directory.appendingPathComponent("history.json"))
+        var now = Date()
+        let reset = now.addingTimeInterval(2 * 86400)
+        let gauge = Gauge(id: "week", label: "Weekly", percent: 24, resetsAt: reset, windowMinutes: 10080)
+        let last = ProviderUsage(name: "Claude", gauges: [gauge], updatedAt: now)
+        _ = try file.update(with: Snapshot(claude: last), now: now)
+        let store = UsageStore(configuration: { .init(claude: true, codex: false, interval: 300) },
+                               currentDate: { now }, historyFile: file,
+                               readClaude: { ProviderUsage(name: "Claude", gauges: [], note: "Offline") })
+        defer { store.stop() }
+        store.start()
+        finishRefresh(store)
+        XCTAssertEqual(store.weeklyHistory.series.count, 1)
+
+        let defaults = Prefs.defaults
+        var options = defaults.volatileDomain(forName: "NSArgumentDomain")
+        func height(showChart: Bool) throws -> CGFloat {
+            options["details.weeklyHistory"] = showChart
+            options["details.width"] = 240.0
+            defaults.setVolatileDomain(options, forName: "NSArgumentDomain")
+            let item = DetailsMenuItem(store: store)
+            let hosting = try XCTUnwrap(item.view)
+            hosting.layoutSubtreeIfNeeded()
+            XCTAssertEqual(hosting.frame.width, 240, accuracy: 1)
+            return hosting.frame.height
+        }
+        XCTAssertEqual(try height(showChart: true), try height(showChart: false))
+        now.addTimeInterval(86400)
+        store.settingsChanged()
+        finishRefresh(store)
+        XCTAssertGreaterThan(try height(showChart: true), try height(showChart: false) + 36)
+        now = reset
+        store.settingsChanged()
+        finishRefresh(store)
+        XCTAssertGreaterThan(try height(showChart: true), try height(showChart: false) + 36)
+    }
+
     private func finishRefresh(_ store: UsageStore) {
         let deadline = Date().addingTimeInterval(2)
         while store.isRefreshing && Date() < deadline {

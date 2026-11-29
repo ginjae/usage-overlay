@@ -5,7 +5,7 @@ import SwiftUI
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
     private var panel: OverlayPanel!
-    private let store = UsageStore()
+    private let store = UsageStore(historyFile: .applicationSupport)
     private let updater = Updater()
     private let settings = Settings.shared
     private var cancellables = Set<AnyCancellable>()

@@ -1,11 +1,13 @@
 import Combine
 import Foundation
+import OSLog
 
 /// 주기적으로 두 CLI를 돌려 스냅샷을 갱신한다.
 /// 한쪽이 실패하면 그쪽만 직전 값을 유지한다. 둘을 같이 비우면 화면이 통째로 깜빡인다.
 final class UsageStore: ObservableObject {
     let codexResets: CodexResetsStore
     @Published private(set) var snapshot = Snapshot()
+    @Published private(set) var weeklyHistory = WeeklyHistory()
     /// 남은 시간과 갱신 시각은 분 단위로만 표시한다.
     @Published private(set) var now = Date()
     /// 조회 중임을 표시하고 중복 요청을 막는다.
@@ -23,13 +25,14 @@ final class UsageStore: ObservableObject {
         var codex: Bool
         var interval: TimeInterval
         var codexResets = false
+        var weeklyHistory = true
 
         static var preferences: Self {
             let settings = Settings.shared
             // 갱신마다 CLI를 두 개 띄우고 서버에 물어본다. 너무 잦으면 얻는 것 없이 시끄럽다.
             return Self(claude: settings.reads(.claude), codex: settings.reads(.codex),
                         interval: TimeInterval(max(30, settings.refreshSeconds)),
-                        codexResets: settings.showsCodexResetStatus)
+                        codexResets: settings.showsCodexResetStatus, weeklyHistory: settings.detailsWeeklyHistory)
         }
 
         var hasProviders: Bool { claude || codex }
@@ -40,6 +43,8 @@ final class UsageStore: ObservableObject {
 
     private let configuration: () -> Configuration
     private let currentDate: () -> Date
+    private let historyFile: WeeklyHistoryFile?
+    private var historyEnabled = false
     private let readClaude: () -> ProviderUsage
     private let readCodex: () -> ProviderUsage
     private let queue = DispatchQueue(label: "usage-overlay.reader", qos: .utility)
@@ -52,11 +57,13 @@ final class UsageStore: ObservableObject {
     init(configuration: @escaping () -> Configuration = { .preferences },
          currentDate: @escaping () -> Date = Date.init,
          codexResets: CodexResetsStore = CodexResetsStore(),
+         historyFile: WeeklyHistoryFile? = nil,
          readClaude: @escaping () -> ProviderUsage = ClaudeReader.read,
          readCodex: @escaping () -> ProviderUsage = CodexReader.read) {
         self.configuration = configuration
         self.currentDate = currentDate
         self.codexResets = codexResets
+        self.historyFile = historyFile
         self.readClaude = readClaude
         self.readCodex = readCodex
     }
@@ -69,6 +76,7 @@ final class UsageStore: ObservableObject {
 
     func stop() {
         isRunning = false
+        historyEnabled = false
         codexResets.setEnabled(false)
         invalidateTimers()
     }
@@ -90,6 +98,10 @@ final class UsageStore: ObservableObject {
 
     func settingsChanged() {
         let config = configuration()
+        if isRunning, historyEnabled != config.weeklyHistory {
+            historyEnabled = config.weeklyHistory
+            if historyEnabled { updateWeeklyHistory(with: Snapshot()) }
+        }
         codexResets.setEnabled(isRunning && suspensionReasons.isEmpty && config.codexResets)
         if config.codexResets, codexResets.lastChecked == nil { codexResets.refresh() }
         var next = snapshot
@@ -191,6 +203,12 @@ final class UsageStore: ObservableObject {
                 next.claude = current.claude ? Self.merge(new: claude, old: next.claude) : nil
                 next.codex = current.codex ? Self.merge(new: codex, old: next.codex) : nil
                 if next != self.snapshot { self.snapshot = next }
+                if self.isRunning, current.weeklyHistory {
+                    // Only record gauges returned by this refresh. A failed read leaves old gauges in next.
+                    let fresh = Snapshot(claude: claude?.gauges.isEmpty == false ? next.claude : nil,
+                                         codex: codex?.gauges.isEmpty == false ? next.codex : nil)
+                    self.updateWeeklyHistory(with: fresh)
+                }
                 var refreshed: Set<Provider> = []
                 if current.claude, claude?.updatedAt != nil { refreshed.insert(.claude) }
                 if current.codex, codex?.updatedAt != nil { refreshed.insert(.codex) }
@@ -202,6 +220,23 @@ final class UsageStore: ObservableObject {
                 } else {
                     self.scheduleRefresh()
                 }
+            }
+        }
+    }
+
+    private func updateWeeklyHistory(with fresh: Snapshot) {
+        guard let historyFile else { return }
+        let date = currentDate()
+        queue.async { [weak self] in
+            do {
+                let history = try historyFile.update(with: fresh, now: date)
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.historyEnabled, self.weeklyHistory != history else { return }
+                    self.weeklyHistory = history
+                }
+            } catch {
+                Logger(subsystem: "io.github.ginjae.usage-overlay", category: "WeeklyHistory")
+                    .error("Could not update weekly history: \(error.localizedDescription, privacy: .public)")
             }
         }
     }

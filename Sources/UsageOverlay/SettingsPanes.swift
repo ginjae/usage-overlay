@@ -477,6 +477,8 @@ struct DetailsPane: View {
                           choices: PercentKind.allCases, label: \.title)
                 Toggle("Plan", isOn: $settings.detailsPlan)
                 Toggle("Bar", isOn: $settings.detailsBars)
+                Toggle("Weekly history", isOn: $settings.detailsWeeklyHistory)
+                Caption("Record weekly usage on this Mac. Charts appear 24 hours after the first reading and stay available across weekly resets.")
                 Toggle("Time to reset", isOn: $settings.detailsCountdown)
                 Toggle("Reset time", isOn: $settings.detailsResetTime)
                 Toggle("Pace", isOn: $settings.detailsPace)

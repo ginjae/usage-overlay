@@ -11,6 +11,7 @@ struct DetailsView: View {
     }
 
     var body: some View {
+        let showHistory = settings.detailsWeeklyHistory && store.weeklyHistory.showsCharts(at: store.now)
         VStack(alignment: .leading, spacing: 12) {
             if settings.detailsUpdated, !providers.isEmpty {
                 Text(store.isRefreshing ? "Refreshing…"
@@ -21,7 +22,10 @@ struct DetailsView: View {
             }
             ForEach(Array(providers.enumerated()), id: \.element) { index, provider in
                 if index > 0 { Divider() }
-                ProviderDetails(provider: provider, usage: provider.usage(in: store.snapshot), now: store.now)
+                ProviderDetails(provider: provider, usage: provider.usage(in: store.snapshot), now: store.now,
+                                history: showHistory ? store.weeklyHistory.series.filter {
+                                    $0.provider == provider.name
+                                } : [])
             }
             if providers.isEmpty {
                 Text(settings.enabledProviders.isEmpty
@@ -46,10 +50,18 @@ private struct ProviderDetails: View {
     let provider: Provider
     let usage: ProviderUsage?
     let now: Date
+    let history: [WeeklyHistory.Series]
 
     var body: some View {
         let selection = settings[keyPath: provider.detailsWindow]
-        let gauges = selection.pick(from: usage?.gauges ?? [])
+        let live = usage?.gauges ?? []
+        // Keep the chart available if this refresh has yet to return its weekly gauge.
+        let saved = history.compactMap { series -> Gauge? in
+            guard !live.contains(where: { $0.id == series.id }) else { return nil }
+            return Gauge(id: series.id, label: series.label, percent: series.samples.last?.used ?? 0,
+                         resetsAt: series.resetsAt, windowMinutes: 10080)
+        }
+        let gauges = selection.pick(from: live + saved)
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
                 Image(nsImage: provider.icon)
@@ -75,7 +87,15 @@ private struct ProviderDetails: View {
             }
             if !gauges.isEmpty {
                 ForEach(gauges) { gauge in
-                    WindowDetails(gauge: gauge, now: now)
+                    let cycle = history.first { gauge.windowMinutes == 10080 && $0.id == gauge.id }
+                    if saved.contains(where: { $0.id == gauge.id }), let cycle {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("\(gauge.label) history").font(.subheadline.weight(.medium))
+                            WeeklyHistoryChart(series: cycle, kind: settings.detailsValue, resetsAt: cycle.currentReset(for: gauge, at: now))
+                        }
+                    } else {
+                        WindowDetails(gauge: gauge, now: now, history: cycle)
+                    }
                 }
             } else if usage?.note == nil {
                 Text(selection.emptyMessage(for: usage))
@@ -90,6 +110,7 @@ private struct WindowDetails: View {
     @ObservedObject var settings = Settings.shared
     let gauge: Gauge
     let now: Date
+    let history: WeeklyHistory.Series?
 
     var body: some View {
         let kind = settings.detailsValue
@@ -104,6 +125,10 @@ private struct WindowDetails: View {
             }
             if settings.detailsBars {
                 UsageBar(fraction: value / 100, color: settings.levelColor(of: gauge).color, height: 6)
+                    .padding(.bottom, history == nil ? 0 : 2)
+            }
+            if let history {
+                WeeklyHistoryChart(series: history, kind: kind, resetsAt: history.currentReset(for: gauge, at: now))
             }
             ForEach([resetLine, paceLine].compactMap { $0 }, id: \.self) { line in
                 Text(line)

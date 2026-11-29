@@ -205,7 +205,11 @@ enum PercentKind: String, CaseIterable, PrefValue {
     var word: String { self == .remaining ? "left" : "used" }
 
     func percent(of gauge: Gauge) -> Double {
-        self == .remaining ? max(0, 100 - gauge.percent) : gauge.percent
+        percent(used: gauge.percent)
+    }
+
+    func percent(used: Double) -> Double {
+        self == .remaining ? max(0, 100 - used) : used
     }
 }
 
