@@ -4,6 +4,8 @@ struct OverlayView: View {
     @ObservedObject var store: UsageStore
     @ObservedObject var settings = Settings.shared
 
+    var onRefreshBoundsChange: (CGRect?) -> Void = { _ in }
+
     private var providers: [Provider] {
         settings.enabledProviders.filter { settings[keyPath: $0.overlayShown] }
     }
@@ -35,8 +37,8 @@ struct OverlayView: View {
             }
         }
         .contentShape(shape)
-        .opacity(settings.overlayOpacity)
-        .modifier(WindowDrag(enabled: !settings.overlayLocked))
+        .coordinateSpace(name: "overlayPane")
+        .onPreferenceChange(RefreshButtonBounds.self, perform: onRefreshBoundsChange)
     }
 
     private var shape: RoundedRectangle {
@@ -51,6 +53,12 @@ struct OverlayView: View {
                 .foregroundStyle(.tertiary)
             Spacer(minLength: 4)
             OverlayRefreshButton(store: store, providers: providers, scale: scale)
+                .background {
+                    GeometryReader { geometry in
+                        Color.clear.preference(key: RefreshButtonBounds.self,
+                                               value: geometry.frame(in: .named("overlayPane")))
+                    }
+                }
         }
         .padding(.top, -2)
     }
@@ -150,27 +158,10 @@ private struct OverlayRefreshButtonStyle: ButtonStyle {
     }
 }
 
-/// 배경을 잡고 끌면 패널이 따라온다. 새로고침 버튼은 자기 제스처가 먼저라 그대로 눌린다.
-/// macOS 27 부터 NSHostingView 가 마우스 다운을 직접 받아 버려서
-/// `isMovableByWindowBackground` 만으로는 창이 끌리지 않는다.
-/// 다른 앱을 쓰다 돌아온 첫 클릭은 패널을 key 로 만드는 데만 쓰여 제스처가 무시되므로,
-/// 그 클릭으로도 바로 끌리도록 활성화 이벤트를 받는다.
-/// 26 까지는 패널의 배경 드래그가 잘 되므로 그쪽은 건드리지 않는다. 위치를 잠그면 어느 쪽도 끌지 않는다.
-private struct WindowDrag: ViewModifier {
-    let enabled: Bool
-
-    @ViewBuilder func body(content: Content) -> some View {
-        if #available(macOS 27, *) {
-            if enabled {
-                content
-                    .gesture(WindowDragGesture())
-                    .allowsWindowActivationEvents(true)
-            } else {
-                content
-            }
-        } else {
-            content
-        }
+private struct RefreshButtonBounds: PreferenceKey {
+    static let defaultValue: CGRect? = nil
+    static func reduce(value: inout CGRect?, nextValue: () -> CGRect?) {
+        value = nextValue() ?? value
     }
 }
 

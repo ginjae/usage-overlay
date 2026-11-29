@@ -8,6 +8,10 @@ final class OverlayPanel: NSPanel {
     /// 안 그러면 내용 크기가 확정되기 전의 임시 좌표가 저장돼 버린다.
     private var isPositioning = false
     private let store: UsageStore
+    private let damage = GlassDamage()
+    private var flight: GlassFlightPanel?
+    private var backgroundPress: (event: NSEvent, impact: CGPoint)?
+    private var refreshBounds: CGRect?
     /// 띄워 둔 상태. 다른 Space 에 가 있으면 `isVisible` 이 거짓이라 따로 센다.
     private var shown = false
     private var keepsGlassActive = false
@@ -36,6 +40,7 @@ final class OverlayPanel: NSPanel {
         isOpaque = false
         backgroundColor = .clear
         hasShadow = true
+        isMovableByWindowBackground = false
         hidesOnDeactivate = false
         isReleasedWhenClosed = false
 
@@ -55,15 +60,13 @@ final class OverlayPanel: NSPanel {
     /// 창의 성질을 설정에 맞춘다. 내용은 OverlayView 가 설정을 직접 따라 그린다.
     func apply(_ settings: Settings) {
         keepsGlassActive = settings.overlayBackground.usesLiquidGlass
+        alphaValue = settings.overlayOpacity
         ignoresMouseEvents = settings.overlayClickThrough
         level = settings.overlayAlwaysOnTop ? .floating : .normal
         collectionBehavior = settings.overlayAllSpaces
             ? [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
             : [.ignoresCycle]
-        // macOS 27 부터는 OverlayView 의 WindowDragGesture 가 끈다. 둘 다 켜 두면 한 번 끌 때 두 번 움직일 수 있다.
-        if #unavailable(macOS 27) {
-            isMovableByWindowBackground = !settings.overlayLocked
-        }
+        if ignoresMouseEvents { backgroundPress = nil }
         if settings.overlayVisible != shown { setVisible(settings.overlayVisible) }
         // SwiftUI 에서 유리를 자르면 반사까지 사라질 수 있어 창의 합성 경계에서 자른다.
         // 효과가 사각 창 끝까지 새어 둥근 모서리 바깥에 남지 않도록 한다.
@@ -78,7 +81,9 @@ final class OverlayPanel: NSPanel {
         shown = visible
         if visible {
             if contentViewController == nil {
-                let hosting = NSHostingController(rootView: OverlayView(store: store))
+                let overlay = OverlayView(store: store, onRefreshBoundsChange: { [weak self] in self?.refreshBounds = $0 })
+                    .modifier(GlassBreakEffect(damage: damage))
+                let hosting = NSHostingController(rootView: overlay)
                 hosting.sizingOptions = [.preferredContentSize]
                 contentViewController = hosting
             }
@@ -87,9 +92,74 @@ final class OverlayPanel: NSPanel {
             DispatchQueue.main.async { self.applyStoredPosition() }
         } else {
             orderOut(nil)
+            flight?.close()
+            flight = nil
+            backgroundPress = nil
+            refreshBounds = nil
+            damage.reset()
             contentViewController = nil
             contentView = nil
         }
+    }
+
+    override func sendEvent(_ event: NSEvent) {
+        guard shown, !ignoresMouseEvents, let view = contentView else {
+            super.sendEvent(event)
+            return
+        }
+        switch event.type {
+        case .leftMouseDown:
+            backgroundPress = nil
+            let point = view.convert(event.locationInWindow, from: nil)
+            let location = CGPoint(x: point.x - view.bounds.minX,
+                                   y: view.isFlipped ? point.y - view.bounds.minY : view.bounds.maxY - point.y)
+            let radius = Settings.shared.overlayCornerRadius
+            let surface = CGPath(roundedRect: view.bounds, cornerWidth: radius, cornerHeight: radius, transform: nil)
+            if surface.contains(point), refreshBounds?.contains(location) != true {
+                backgroundPress = (event, location)
+            }
+        case .leftMouseDragged, .leftMouseUp:
+            if let press = backgroundPress {
+                let from = press.event.locationInWindow, to = event.locationInWindow
+                if hypot(to.x - from.x, to.y - from.y) > 3 {
+                    backgroundPress = nil
+                    if event.type == .leftMouseDragged, !Settings.shared.overlayLocked {
+                        performDrag(with: press.event)
+                        return
+                    }
+                } else if event.type == .leftMouseUp {
+                    backgroundPress = nil
+                    damage.strike(at: press.impact, pressedAt: press.event.timestamp, size: view.bounds.size,
+                                  reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+                                  capture: { [weak view] in
+                        guard let view, let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return nil }
+                        view.cacheDisplay(in: view.bounds, to: bitmap)
+                        return bitmap.cgImage
+                    }, shatter: shatter)
+                }
+            }
+        default:
+            break
+        }
+        super.sendEvent(event)
+    }
+
+    private func shatter(_ pattern: GlassFracture, _ image: CGImage?) {
+        guard let image, let screen = screen ?? NSScreen.main, let view = contentView else {
+            Settings.shared.overlayVisible = false
+            return
+        }
+        let source = convertToScreen(view.convert(view.bounds, to: nil))
+        let desktop = NSScreen.screens.reduce(screen.frame) { $0.union($1.frame) }
+        let layout = GlassFlightLayout(source: source, screen: desktop)
+        flight = GlassFlightPanel(layout: layout, pattern: pattern, image: image, owner: self,
+                                  cornerRadius: Settings.shared.overlayCornerRadius) { [weak self] in
+            guard let self else { return }
+            self.flight?.close()
+            self.flight = nil
+            Settings.shared.overlayVisible = false
+        }
+        orderOut(nil)
     }
 
     func applyStoredPosition() {
