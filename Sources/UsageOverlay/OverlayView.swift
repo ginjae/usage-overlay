@@ -50,16 +50,7 @@ struct OverlayView: View {
                 .font(.system(size: 9 * scale))
                 .foregroundStyle(.tertiary)
             Spacer(minLength: 4)
-            Button(action: { store.refresh() }) {
-                Image(systemName: store.isRefreshing ? "hourglass" : "arrow.clockwise")
-                    .font(.system(size: 9 * scale, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 14 * scale, height: 14 * scale)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .disabled(store.isRefreshing)
-            .help(store.isRefreshing ? "Refreshing…" : "Refresh now")
+            OverlayRefreshButton(store: store, providers: providers, scale: scale)
         }
         .padding(.top, -2)
     }
@@ -67,6 +58,95 @@ struct OverlayView: View {
     /// 값이 언제 것인지 늘 띄운다. 조용하면 멈춘 건지 최신인 건지 알 수 없다.
     private var freshness: String {
         Format.freshness(of: providers.compactMap { $0.usage(in: store.snapshot) }, from: store.now)
+    }
+}
+
+private struct OverlayRefreshButton: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ObservedObject var store: UsageStore
+    @State private var hovered = false
+    @State private var confirmedRefresh: UUID?
+    @State private var rotationStart: Date?
+    let providers: [Provider]
+    let scale: CGFloat
+
+    var body: some View {
+        Button(action: { store.refresh() }) {
+            symbol
+                .font(.system(size: 9 * scale, weight: .semibold))
+                .frame(width: 14 * scale, height: 14 * scale)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(OverlayRefreshButtonStyle(hovered: hovered && !store.isRefreshing && confirmedRefresh == nil,
+                                              reduceMotion: reduceMotion))
+        .disabled(store.isRefreshing)
+        .onHover { hovered = $0 }
+        .help(store.isRefreshing ? "Refreshing…" : "Refresh now")
+        .accessibilityLabel("Refresh now")
+        .accessibilityValue(status)
+        .onChange(of: isSpinning, initial: true) {
+            rotationStart = isSpinning ? Date() : nil
+        }
+        .onChange(of: store.lastRefreshResult?.id) {
+            if let result = store.lastRefreshResult, providers.allSatisfy(result.providers.contains) {
+                confirmedRefresh = result.id
+            } else {
+                confirmedRefresh = nil
+            }
+        }
+        .task(id: confirmedRefresh) { [confirmedRefresh] in
+            guard confirmedRefresh != nil else { return }
+            do { try await Task.sleep(for: .milliseconds(800)) }
+            catch { return }
+            if !Task.isCancelled, self.confirmedRefresh == confirmedRefresh {
+                self.confirmedRefresh = nil
+            }
+        }
+    }
+
+    private var status: String {
+        if store.isRefreshing { return "Refreshing" }
+        return confirmedRefresh == nil ? "" : "Refreshed"
+    }
+
+    private var isSpinning: Bool { store.isRefreshing && !reduceMotion }
+
+    private var symbolName: String {
+        if store.isRefreshing { return reduceMotion ? "hourglass" : "arrow.clockwise" }
+        return confirmedRefresh == nil ? "arrow.clockwise" : "checkmark"
+    }
+
+    private var symbol: some View {
+        // 대기할 때와 조회할 때 같은 아이콘을 쓰고, 조회하는 동안에만 회전 각도를 갱신한다.
+        TimelineView(.animation(minimumInterval: 1.0 / 24, paused: !isSpinning || rotationStart == nil)) { context in
+            Image(systemName: symbolName)
+                .rotationEffect(rotation(at: context.date))
+        }
+    }
+
+    private func rotation(at date: Date) -> Angle {
+        guard isSpinning, let rotationStart else { return .zero }
+        let elapsed = max(0, date.timeIntervalSince(rotationStart))
+        // 원래 각도에서 출발해 0.18초 동안 초당 한 바퀴까지 가속한다.
+        let ramp = 0.18
+        let speed = min(elapsed / ramp, 1)
+        let turns = (ramp / 2) * speed * speed + max(0, elapsed - ramp)
+        return .degrees(turns.truncatingRemainder(dividingBy: 1) * 360)
+    }
+}
+
+private struct OverlayRefreshButtonStyle: ButtonStyle {
+    let hovered: Bool
+    let reduceMotion: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        let response = reduceMotion ? nil : Animation.easeOut(duration: 0.10)
+        return configuration.label
+            .foregroundStyle(hovered || configuration.isPressed ? .primary : .secondary)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.86 : 1)
+            .opacity(configuration.isPressed ? 0.72 : 1)
+            .animation(response, value: hovered)
+            .animation(response, value: configuration.isPressed)
     }
 }
 

@@ -10,6 +10,13 @@ final class UsageStore: ObservableObject {
     @Published private(set) var now = Date()
     /// 조회 중임을 표시하고 중복 요청을 막는다.
     @Published private(set) var isRefreshing = false
+    /// 스냅샷에 남겨 둔 이전 수치와 이번에 받아 온 수치를 구분한다.
+    private(set) var lastRefreshResult: RefreshResult?
+
+    struct RefreshResult {
+        let id = UUID()
+        let providers: Set<Provider>
+    }
 
     struct Configuration: Equatable {
         var claude: Bool
@@ -176,7 +183,6 @@ final class UsageStore: ObservableObject {
             group.wait()
 
             DispatchQueue.main.async {
-                self.isRefreshing = false
                 self.now = self.currentDate()
                 var next = self.snapshot
                 // 값을 못 받았으면(게이지가 빈 채로 돌아왔으면) 직전 숫자를 남기고 사유만 갈아 끼운다.
@@ -185,6 +191,11 @@ final class UsageStore: ObservableObject {
                 next.claude = current.claude ? Self.merge(new: claude, old: next.claude) : nil
                 next.codex = current.codex ? Self.merge(new: codex, old: next.codex) : nil
                 if next != self.snapshot { self.snapshot = next }
+                var refreshed: Set<Provider> = []
+                if current.claude, claude?.updatedAt != nil { refreshed.insert(.claude) }
+                if current.codex, codex?.updatedAt != nil { refreshed.insert(.codex) }
+                self.lastRefreshResult = RefreshResult(providers: refreshed)
+                self.isRefreshing = false
                 // 조회 도중 켠 공급자도 읽되, 일반 완료는 다음 주기까지 쉰다.
                 if (current.claude && !wantClaude) || (current.codex && !wantCodex) {
                     self.settingsChanged()

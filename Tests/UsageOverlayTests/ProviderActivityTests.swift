@@ -102,4 +102,36 @@ final class ProviderActivityTests: XCTestCase {
         XCTAssertFalse(store.isRefreshing)
         XCTAssertNil(store.snapshot.claude)
     }
+
+    func testRefreshResultDistinguishesNewResponsesFromCachedUsage() {
+        let now = Date()
+        let gauges = [Gauge(id: "session", label: "5-hour", percent: 20)]
+        let claude = ProviderUsage(name: "Claude", gauges: gauges, updatedAt: now)
+        let codex = ProviderUsage(name: "Codex", gauges: gauges, updatedAt: now)
+        var response = claude
+        let store = UsageStore(configuration: { .init(claude: true, codex: true, interval: 300) },
+                               readClaude: { response }, readCodex: { codex })
+        defer { store.stop() }
+        func finishRefresh() {
+            let deadline = Date().addingTimeInterval(2)
+            while store.isRefreshing && Date() < deadline {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+            }
+            XCTAssertFalse(store.isRefreshing)
+        }
+
+        store.start()
+        finishRefresh()
+        let firstResult = store.lastRefreshResult
+        XCTAssertEqual(firstResult?.providers, [.claude, .codex])
+
+        response = ProviderUsage(name: "Claude", gauges: [], note: "Unavailable")
+        store.refresh()
+        finishRefresh()
+
+        XCTAssertEqual(store.snapshot.claude?.gauges, gauges)
+        XCTAssertEqual(store.snapshot.claude?.updatedAt, now)
+        XCTAssertEqual(store.lastRefreshResult?.providers, [.codex])
+        XCTAssertNotEqual(store.lastRefreshResult?.id, firstResult?.id)
+    }
 }
