@@ -14,8 +14,10 @@ struct WeeklyHistoryChart: View {
         GeometryReader { geometry in
             let end = resetsAt ?? series.resetsAt
             let start = end.addingTimeInterval(-7 * 86400)
-            let days = resetsAt == nil ? [] : (0...7).map { start.addingTimeInterval(Double($0) * 86400) }
-            let labels = labeledDays(width: geometry.size.width)
+            let labelStep = geometry.size.width >= 380 ? 1 : 2
+            let ticks = resetsAt == nil ? [] : (0...7).reversed().compactMap {
+                Calendar.current.date(byAdding: .day, value: -$0, to: end)
+            }.filter { $0 >= start }
             let measure = kind == .remaining ? "Percent left" : "Percent used"
             let gradient = levelGradient
             let hasLine = hasReadings && series.samples.count > 1
@@ -40,18 +42,15 @@ struct WeeklyHistoryChart: View {
             .chartXScale(domain: start...end, range: .plotDimension(padding: 0))
             .chartYScale(domain: 0.0...100.0, range: .plotDimension(padding: 0))
             .chartXAxis {
-                AxisMarks(position: .bottom, values: days) { tick in
+                AxisMarks(preset: .aligned, position: .bottom, values: ticks) { tick in
                     AxisTick(length: 3).foregroundStyle(Color.secondary)
-                    if labels.contains(tick.index), let date = tick.as(Date.self) {
-                        let isInterior = tick.index > 0 && tick.index < 7
-                        AxisValueLabel(centered: false, anchor: tick.index == 7 ? .topTrailing : .topLeading,
+                    let daysBeforeReset = ticks.count - 1 - tick.index
+                    if daysBeforeReset.isMultiple(of: labelStep), let date = tick.as(Date.self) {
+                        AxisValueLabel(centered: false, anchor: .top,
                                        collisionResolution: .disabled, horizontalSpacing: 0) {
                             Text(date, format: .dateTime.month(.defaultDigits).day())
                                 .font(.system(size: 10, weight: .regular).monospacedDigit())
                                 .foregroundStyle(Color.primary.opacity(0.62))
-                                .visualEffect { label, bounds in
-                                    label.offset(x: isInterior ? -bounds.size.width / 2 : 0)
-                                }
                         }
                     }
                 }
@@ -89,6 +88,7 @@ struct WeeklyHistoryChart: View {
                     }
                 }
             }
+            .padding(.trailing, ticks.isEmpty ? 0 : 14)
         }
         .frame(height: 98)
         .padding(.top, 4)
@@ -109,14 +109,6 @@ struct WeeklyHistoryChart: View {
         }
         return LinearGradient(stops: stops, startPoint: kind == .remaining ? .bottom : .top,
                               endPoint: kind == .remaining ? .top : .bottom)
-    }
-
-    private func labeledDays(width: CGFloat) -> Set<Int> {
-        switch width {
-        case ..<255: return [0, 3, 7]
-        case ..<365: return [0, 2, 4, 7]
-        default: return [0, 1, 3, 5, 7]
-        }
     }
 
     private var accessibleRange: String {
