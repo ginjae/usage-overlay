@@ -1,3 +1,4 @@
+import Combine
 import XCTest
 @testable import UsageOverlay
 
@@ -100,7 +101,7 @@ final class GlassFractureTests: XCTestCase {
         }
     }
 
-    @MainActor func testThirdClickBreaksAtTheFirstClickAndHealingAcceptsANewImpact() async throws {
+    @MainActor func testThirdClickBreaksAtTheFirstClickAndHealingAcceptsANewImpact() async {
         let damage = GlassDamage()
         let size = CGSize(width: 244, height: 156)
         let first = CGPoint(x: 29, y: 38), next = CGPoint(x: 195, y: 98)
@@ -117,7 +118,7 @@ final class GlassFractureTests: XCTestCase {
         XCTAssertEqual(damage.pattern?.impact, first)
         XCTAssertEqual(damage.hits, 2)
         let completedPattern = damage.pattern
-        try await Task.sleep(for: .seconds(1.60))
+        await waitFor(damage.$isHealing, matching: { $0 }, description: "Cracks start healing")
         XCTAssertEqual(completions, 0)
         XCTAssertEqual(damage.hits, 0)
         XCTAssertTrue(damage.isHealing)
@@ -137,7 +138,7 @@ final class GlassFractureTests: XCTestCase {
         XCTAssertEqual(damage.hits, 3)
         damage.reset()
         strike(first)
-        try await Task.sleep(for: .seconds(2.05))
+        await waitFor(damage.$pattern, matching: { $0 == nil }, description: "Healed cracks disappear")
         XCTAssertNil(damage.pattern)
         XCTAssertEqual(completions, 1)
     }
@@ -190,7 +191,7 @@ final class GlassFractureTests: XCTestCase {
         XCTAssertEqual(GlassFlightLayout.opacity(after: 1), 0)
     }
 
-    @MainActor func testHidingThePanelClearsAnUnfinishedStreak() async throws {
+    @MainActor func testHidingThePanelClearsAnUnfinishedStreak() async {
         let damage = GlassDamage()
         let strike = {
             damage.strike(at: CGPoint(x: 20, y: 30), pressedAt: ProcessInfo.processInfo.systemUptime,
@@ -202,10 +203,17 @@ final class GlassFractureTests: XCTestCase {
         damage.reset()
         strike()
         XCTAssertEqual(damage.hits, 1)
-        try await Task.sleep(for: .seconds(2.05))
+        await waitFor(damage.$pattern, matching: { $0 == nil }, description: "The new streak heals after hiding")
         XCTAssertNil(damage.pattern)
     }
 
+    @MainActor private func waitFor<Value>(_ publisher: Published<Value>.Publisher,
+                                            matching predicate: @escaping (Value) -> Bool, description: String) async {
+        let change = expectation(description: description)
+        let observation = publisher.first(where: predicate).sink { _ in change.fulfill() }
+        defer { observation.cancel() }
+        await fulfillment(of: [change], timeout: 10)
+    }
 }
 
 private struct SeededRandom: RandomNumberGenerator {
