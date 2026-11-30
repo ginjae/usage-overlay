@@ -19,23 +19,38 @@ struct WeeklyHistoryChart: View {
                 Calendar.current.date(byAdding: .day, value: -$0, to: end)
             }.filter { $0 >= start }
             let measure = kind == .remaining ? "Percent left" : "Percent used"
-            let gradient = levelGradient
-            let hasLine = hasReadings && series.samples.count > 1
             Chart {
-                if hasLine {
-                    ForEach(series.trendSamples, id: \.date) { sample in
-                        LineMark(x: .value("Date", sample.date), y: .value(measure, kind.percent(used: sample.used)))
-                            .interpolationMethod(.monotone)
-                            .lineStyle(StrokeStyle(lineWidth: 1.7, lineCap: .round, lineJoin: .round))
+                if hasReadings, let latest = series.samples.last {
+                    let trend = series.trendSamples
+                    let stops = historyColorStops(trend, from: start, to: end)
+                    let hasLine = trend.count > 1
+                    if hasLine {
+                        let gradient = LinearGradient(stops: stops, startPoint: .leading, endPoint: .trailing)
+                        RectangleMark()
                             .foregroundStyle(gradient)
                             .alignsMarkStylesWithPlotArea()
+                            .mask {
+                                ForEach(trend, id: \.date) { sample in
+                                    AreaMark(x: .value("Date", sample.date), y: .value(measure, kind.percent(used: sample.used)))
+                                        .interpolationMethod(.monotone)
+                                        .foregroundStyle(LinearGradient(colors: [.black.opacity(0.32), .black.opacity(0.04)],
+                                                                        startPoint: .top, endPoint: .bottom))
+                                }
+                            }
+                            .accessibilityHidden(true)
+                        ForEach(trend, id: \.date) { sample in
+                            LineMark(x: .value("Date", sample.date), y: .value(measure, kind.percent(used: sample.used)))
+                                .interpolationMethod(.monotone)
+                                .lineStyle(StrokeStyle(lineWidth: 1.7, lineCap: .round, lineJoin: .round))
+                                .foregroundStyle(gradient)
+                                .alignsMarkStylesWithPlotArea()
+                        }
                     }
-                }
-                if hasReadings, let latest = series.samples.last {
-                    let color = settings.color(for: settings.level(remaining: 100 - latest.used)).color
-                    PointMark(x: .value("Date", latest.date), y: .value(measure, kind.percent(used: latest.used)))
-                        .symbolSize(hasLine ? 16 : 20)
-                        .foregroundStyle(color.opacity(hasLine ? 0.5 : 1))
+                    if let color = stops.last?.color {
+                        PointMark(x: .value("Date", latest.date), y: .value(measure, kind.percent(used: latest.used)))
+                            .symbolSize(hasLine ? 16 : 20)
+                            .foregroundStyle(color.opacity(hasLine ? 0.5 : 1))
+                    }
                 }
             }
             .chartLegend(.hidden)
@@ -96,19 +111,50 @@ struct WeeklyHistoryChart: View {
         .accessibilityValue(hasReadings ? accessibleRange : waitingMessage)
     }
 
-    private var levelGradient: LinearGradient {
+    private func historyColorStops(_ samples: [WeeklyHistory.Sample], from start: Date, to end: Date) -> [Gradient.Stop] {
         let limits = [0, settings.lowBelow, settings.midBelow, 100].map { min(100, max(0, $0)) }.sorted()
-        var stops: [Gradient.Stop] = []
+        var anchors: [(remaining: CGFloat, color: NSColor)] = []
         for (lower, upper) in zip(limits, limits.dropFirst()) where lower < upper {
-            let level = settings.level(remaining: (lower + upper) / 2)
-            let color = settings.color(for: level).color
-            // Hold the gauge color within each band and blend across its boundary.
-            let inset = min(7, (upper - lower) / 2)
-            stops.append(.init(color: color, location: (lower + inset) / 100))
-            stops.append(.init(color: color, location: (upper - inset) / 100))
+            let midpoint = (lower + upper) / 2
+            let level = settings.level(remaining: midpoint)
+            let color = settings.color(for: level).nsColor
+            // A threshold is halfway between its two colors, so both bands blend throughout.
+            if let previous = anchors.last?.color {
+                let blend = previous.blended(withFraction: 0.5, of: color) ?? color
+                anchors.append((lower / 100, blend))
+            } else {
+                anchors.append((0, color))
+            }
+            if upper == 100 {
+                anchors.append((1, color))
+            } else if lower > 0 {
+                anchors.append((midpoint / 100, color))
+            }
         }
-        return LinearGradient(stops: stops, startPoint: kind == .remaining ? .bottom : .top,
-                              endPoint: kind == .remaining ? .top : .bottom)
+
+        // Project the palette onto time so every column of the fill matches the stroke above it.
+        let levels = anchors.map(\.remaining)
+        let palette = NSGradient(colors: anchors.map(\.color), atLocations: levels, colorSpace: .sRGB)
+        let duration = end.timeIntervalSince(start)
+        var stops: [Gradient.Stop] = []
+        func append(_ date: Date, _ remaining: Double) {
+            let color = palette?.interpolatedColor(atLocation: remaining)
+                ?? settings.color(for: settings.level(remaining: remaining * 100)).nsColor
+            stops.append(.init(color: Color(nsColor: color), location: date.timeIntervalSince(start) / duration))
+        }
+        for (a, b) in zip(samples, samples.dropFirst()) {
+            let left = 1 - a.used / 100, right = 1 - b.used / 100
+            append(a.date, left)
+            let crossings = levels.filter { min(left, right) < $0 && $0 < max(left, right) }
+            for value in (left < right ? crossings : crossings.reversed()) {
+                let fraction = (value - left) / (right - left)
+                append(a.date.addingTimeInterval(b.date.timeIntervalSince(a.date) * fraction), value)
+            }
+        }
+        if let last = samples.last {
+            append(last.date, 1 - last.used / 100)
+        }
+        return stops
     }
 
     private var accessibleRange: String {
