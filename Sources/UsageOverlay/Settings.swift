@@ -75,6 +75,7 @@ final class Settings: ObservableObject {
     @Pref("details.plan", .details) var detailsPlan = true
     @Pref("details.bars", .details) var detailsBars = true
     @Pref("details.weeklyHistory", .details) var detailsWeeklyHistory = true
+    @Pref("details.availableResets", .details) var detailsAvailableResets = true
     @Pref("details.countdown", .details) var detailsCountdown = true
     /// 리셋되는 시각. 카운트다운만으로는 오늘인지 내일인지 따져 봐야 한다.
     @Pref("details.resetTime", .details) var detailsResetTime = true

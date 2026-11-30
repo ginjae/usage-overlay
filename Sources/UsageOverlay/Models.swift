@@ -60,6 +60,37 @@ enum Pace: Equatable {
     case lasts(usedAtReset: Double)
 }
 
+/// The server may return fewer credit details than its authoritative available count.
+struct BankedResets: Decodable, Equatable {
+    private struct Credit: Decodable {
+        let status: String
+        let expiresAt: Double?
+    }
+
+    private let count: Int
+    private let expirations: [Date]
+    private let complete: Bool
+
+    private enum CodingKeys: String, CodingKey { case availableCount, credits }
+
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        count = try fields.decode(Int.self, forKey: .availableCount)
+        guard count >= 0 else {
+            throw DecodingError.dataCorruptedError(forKey: .availableCount, in: fields, debugDescription: "Negative reset count")
+        }
+        let available = (try? fields.decode([Credit].self, forKey: .credits))?.filter { $0.status == "available" }
+        complete = available?.count == count
+        expirations = (available ?? []).compactMap { $0.expiresAt.map(Date.init(timeIntervalSince1970:)) }.sorted()
+    }
+
+    func summary(at now: Date) -> (count: Int, expiry: Date?, complete: Bool) {
+        let active = expirations.drop(while: { $0 <= now })
+        let remaining = max(0, count - (expirations.count - active.count))
+        return (remaining, remaining > 0 ? active.first : nil, complete)
+    }
+}
+
 /// 한 공급자(Claude / Codex)의 사용량 스냅샷.
 struct ProviderUsage: Equatable {
     var name: String
@@ -68,6 +99,7 @@ struct ProviderUsage: Equatable {
     /// 값을 받아 온 시각. CLI가 대답을 못 하면 직전 값이 남으므로 나이를 표시한다.
     var updatedAt: Date?
     var note: String?
+    var bankedResets: BankedResets?
 
     /// 가장 빡빡한 창의 남은 비율. 화면에는 사용량이 아니라 남은 양을 보여 준다.
     var lowestRemaining: Double? { gauges.map { 100 - $0.percent }.min() }

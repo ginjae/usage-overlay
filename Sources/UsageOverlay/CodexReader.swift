@@ -12,7 +12,19 @@ enum CodexReader {
     private static let requestID = 1
 
     private struct Envelope: Decodable {
-        struct Result: Decodable { let rateLimits: Limits? }
+        struct Result: Decodable {
+            let rateLimits: Limits?
+            let rateLimitResetCredits: BankedResets?
+
+            private enum CodingKeys: String, CodingKey { case rateLimits, rateLimitResetCredits }
+
+            init(from decoder: Decoder) throws {
+                let fields = try decoder.container(keyedBy: CodingKeys.self)
+                rateLimits = try fields.decodeIfPresent(Limits.self, forKey: .rateLimits)
+                // A change to the optional credit payload must not break ordinary usage readings.
+                rateLimitResetCredits = try? fields.decode(BankedResets.self, forKey: .rateLimitResetCredits)
+            }
+        }
         struct Limits: Decodable {
             let primary: Window?
             let secondary: Window?
@@ -25,27 +37,39 @@ enum CodexReader {
             let windowDurationMins: Double?
             let resetsAt: Double?
         }
-        struct Failure: Decodable { let message: String? }
+        struct Failure: Decodable { let code: Int?; let message: String? }
 
         let result: Result?
         let error: Failure?
     }
 
-    static func read() -> ProviderUsage {
+    static func read(includeResetDetails: Bool) -> ProviderUsage {
         guard let codex = CommandRunner.executable("codex") else {
             return empty(note: "codex CLI not found")
         }
-        let request = [
-            #"{"id":0,"method":"initialize","params":{"clientInfo":{"name":"usage-overlay","version":"1.0.0"}}}"#,
-            #"{"method":"initialized"}"#,
-            #"{"id":\#(requestID),"method":"account/rateLimits/read"}"#,
-        ]
-        guard let line = CommandRunner.run(codex, ["app-server"], stdin: request, timeout: 30,
-                                           until: { $0.contains("\"id\":\(requestID)") }),
-              let envelope = try? JSONDecoder().decode(Envelope.self, from: Data(line.utf8))
-        else {
+        func readLimits(excludingDetails: Bool) -> Envelope? {
+            let request = [
+                #"{"id":0,"method":"initialize","params":{"clientInfo":{"name":"usage-overlay","version":"1.0.0"}}}"#,
+                #"{"method":"initialized"}"#,
+                excludingDetails ? #"{"id":\#(requestID),"method":"account/rateLimits/read","params":{"excludeResetCreditDetails":true}}"#
+                    : #"{"id":\#(requestID),"method":"account/rateLimits/read"}"#,
+            ]
+            guard let line = CommandRunner.run(codex, ["app-server"], stdin: request, timeout: 30,
+                                               until: { $0.contains("\"id\":\(requestID)") }) else { return nil }
+            return try? JSONDecoder().decode(Envelope.self, from: Data(line.utf8))
+        }
+        var response = readLimits(excludingDetails: !includeResetDetails)
+        if !includeResetDetails, response?.error?.code == -32602 {
+            // Older servers can reject params on a formerly parameterless request.
+            response = readLimits(excludingDetails: false)
+        }
+        guard let envelope = response else {
             return empty(note: "codex app-server didn't answer")
         }
+        return usage(from: envelope)
+    }
+
+    private static func usage(from envelope: Envelope) -> ProviderUsage {
         guard let limits = envelope.result?.rateLimits else {
             return empty(note: envelope.error?.message ?? "No limits reported — run codex login")
         }
@@ -58,7 +82,8 @@ enum CodexReader {
                              gauges: gauges,
                              plan: plan(limits.planType),
                              updatedAt: Date(),
-                             note: gauges.isEmpty ? "No limits reported" : nil)
+                             note: gauges.isEmpty ? "No limits reported" : nil,
+                             bankedResets: envelope.result?.rateLimitResetCredits)
     }
 
     private static func empty(note: String) -> ProviderUsage {

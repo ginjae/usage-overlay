@@ -126,7 +126,7 @@ final class CodexResetsTests: XCTestCase {
         }, codexResets: feed, readClaude: {
             XCTFail("Reset status must not start Claude")
             return ProviderUsage(name: "Claude", gauges: [])
-        }, readCodex: {
+        }, readCodex: { _ in
             XCTFail("Reset status must not start Codex")
             return ProviderUsage(name: "Codex", gauges: [])
         })

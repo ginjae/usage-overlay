@@ -26,13 +26,15 @@ final class UsageStore: ObservableObject {
         var interval: TimeInterval
         var codexResets = false
         var weeklyHistory = true
+        var includeResetDetails = true
 
         static var preferences: Self {
             let settings = Settings.shared
             // 갱신마다 CLI를 두 개 띄우고 서버에 물어본다. 너무 잦으면 얻는 것 없이 시끄럽다.
             return Self(claude: settings.reads(.claude), codex: settings.reads(.codex),
                         interval: TimeInterval(max(30, settings.refreshSeconds)),
-                        codexResets: settings.showsCodexResetStatus, weeklyHistory: settings.detailsWeeklyHistory)
+                        codexResets: settings.showsCodexResetStatus, weeklyHistory: settings.detailsWeeklyHistory,
+                        includeResetDetails: settings.detailsCodex && settings.detailsAvailableResets)
         }
 
         var hasProviders: Bool { claude || codex }
@@ -46,11 +48,12 @@ final class UsageStore: ObservableObject {
     private let historyFile: WeeklyHistoryFile?
     private var historyEnabled = false
     private let readClaude: () -> ProviderUsage
-    private let readCodex: () -> ProviderUsage
+    private let readCodex: (Bool) -> ProviderUsage
     private let queue = DispatchQueue(label: "usage-overlay.reader", qos: .utility)
     private var displayTimer: Timer?
     private var refreshTimer: Timer?
     private var lastRefresh: Date?
+    private var requestedResetDetails = false
     private var isRunning = false
     private var suspensionReasons: Set<SuspensionReason> = []
 
@@ -59,7 +62,7 @@ final class UsageStore: ObservableObject {
          codexResets: CodexResetsStore = CodexResetsStore(),
          historyFile: WeeklyHistoryFile? = nil,
          readClaude: @escaping () -> ProviderUsage = ClaudeReader.read,
-         readCodex: @escaping () -> ProviderUsage = CodexReader.read) {
+         readCodex: @escaping (Bool) -> ProviderUsage = CodexReader.read) {
         self.configuration = configuration
         self.currentDate = currentDate
         self.codexResets = codexResets
@@ -129,7 +132,8 @@ final class UsageStore: ObservableObject {
             || (config.codex && snapshot.codex == nil)
             || (config.codexResets && codexResets.lastChecked == nil)
         let isDue = lastRefresh.map { currentDate().timeIntervalSince($0) >= config.interval } ?? true
-        if !isRefreshing && (missingProvider || isDue) {
+        let needsResetDetails = config.codex && config.includeResetDetails && !requestedResetDetails
+        if !isRefreshing && (missingProvider || isDue || needsResetDetails) {
             refresh()
         } else {
             scheduleRefresh()
@@ -172,6 +176,7 @@ final class UsageStore: ObservableObject {
         // 어느 화면에도 안 띄우는 공급자는 읽지 않는다. 설정은 메인에서 한 번만 본다.
         let wantClaude = config.claude
         let wantCodex = config.codex
+        requestedResetDetails = wantCodex && config.includeResetDetails
         queue.async { [weak self] in
             guard let self else { return }
             // 둘 다 프로세스를 띄우고 기다리는 일이라 순서대로 하면 시간이 두 배가 된다.
@@ -188,7 +193,7 @@ final class UsageStore: ObservableObject {
             if wantCodex {
                 group.enter()
                 DispatchQueue.global(qos: .utility).async {
-                    codex = self.readCodex()
+                    codex = self.readCodex(config.includeResetDetails)
                     group.leave()
                 }
             }
@@ -215,7 +220,8 @@ final class UsageStore: ObservableObject {
                 self.lastRefreshResult = RefreshResult(providers: refreshed)
                 self.isRefreshing = false
                 // 조회 도중 켠 공급자도 읽되, 일반 완료는 다음 주기까지 쉰다.
-                if (current.claude && !wantClaude) || (current.codex && !wantCodex) {
+                let enabledResetDetails = current.codex && current.includeResetDetails && !config.includeResetDetails
+                if (current.claude && !wantClaude) || (current.codex && !wantCodex) || enabledResetDetails {
                     self.settingsChanged()
                 } else {
                     self.scheduleRefresh()
@@ -249,6 +255,7 @@ final class UsageStore: ObservableObject {
         guard !new.gauges.isEmpty else {
             var kept = old
             kept.note = new.note
+            kept.bankedResets = new.bankedResets
             return kept
         }
         // 사용량이 0%이고 리셋 시각이 없으면 아직 시작하지 않은 창이므로 빈 값을 유지한다.

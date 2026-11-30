@@ -20,19 +20,19 @@ struct GeneralPane: View {
 
             Section("Startup") {
                 Toggle("Launch at login", isOn: Binding(get: { launchAtLogin }, set: setLaunchAtLogin))
-                if let loginError { Caption(loginError) }
+                    .settingsCaption(loginError)
             }
 
             Section("Refresh") {
                 ChoiceRow(title: "Refresh every", selection: $settings.refreshSeconds,
                           choices: Self.intervals, label: Self.intervalLabel)
-                Caption("Each refresh runs the CLIs you show. Checking your usage never spends any of it.")
+                    .settingsCaption("Each refresh runs the CLIs you show. Checking your usage never spends any of it.")
             }
 
             Section("Providers") {
                 Toggle("Claude", isOn: $settings.claudeEnabled)
                 Toggle("Codex", isOn: $settings.codexEnabled)
-                Caption("Turning a provider off hides it and pauses its usage checks.")
+                    .settingsCaption("Turning a provider off hides it and pauses its usage checks.")
                 ChoiceRow(title: "Order", selection: $settings.providerOrder,
                           choices: ProviderOrder.allCases, label: \.title)
             }
@@ -40,7 +40,7 @@ struct GeneralPane: View {
             Section("Command-line tools") {
                 CLIPathRow(name: "claude", path: $settings.claudePath, store: store, refresh: actions.refresh)
                 CLIPathRow(name: "codex", path: $settings.codexPath, store: store, refresh: actions.refresh)
-                Caption("Leave a path empty to look in the usual install locations.")
+                    .settingsCaption("Leave a path empty to look in the usual install locations.")
             }
 
             RestoreDefaults(section: .general)
@@ -156,7 +156,7 @@ struct UpdatesPane: View {
                 LabeledContent("Installed",
                                value: updater.currentVersion.map { "Usage Overlay \($0.description)" } ?? "Development build")
                 Toggle("Check for updates automatically", isOn: $settings.autoUpdate)
-                Caption("Once a day, Usage Overlay asks GitHub whether a new version is out, and asks you before installing it.")
+                    .settingsCaption("Once a day, Usage Overlay asks GitHub whether a new version is out, and asks you before installing it.")
             } footer: {
                 Button("All Release Notes", action: actions.openReleaseNotes)
                     .buttonStyle(.link)
@@ -210,7 +210,7 @@ struct UpdatesPane: View {
                 Button("Update Now") { actions.installUpdate(release) }
                     .buttonStyle(.borderedProminent)
             }
-            Caption("Usage Overlay quits and reopens itself to finish updating.")
+            .settingsCaption("Usage Overlay quits and reopens itself to finish updating.")
         } else {
             switch updater.lastOutcome {
             case .upToDate?:
@@ -351,6 +351,7 @@ struct MenuBarPane: View {
             Section("Reset time") {
                 ChoiceRow(title: "Show as", selection: $settings.menuBarReset,
                           choices: MenuBarReset.allCases, label: \.title)
+                    .settingsCaption(settings.menuBarReset.face == nil ? nil : "The hand turns clockwise from 12 as the selected window passes.")
                 if settings.menuBarReset == .countdown {
                     ChoiceRow(title: "Precision", selection: $settings.menuBarCountdownUnits,
                               choices: [1, 2], label: { $0 == 1 ? "One unit (2h)" : "Two units (2h 10m)" })
@@ -360,8 +361,10 @@ struct MenuBarPane: View {
                         ChoiceRow(title: "\(provider.name) window", selection: $settings[dynamicMember: provider.menuBarClockWindow],
                                   choices: provider.clockWindowChoices, label: \.title)
                             .disabled(!settings[keyPath: provider.menuBarShown])
+                            .settingsCaption(provider == settings.providerOrder.providers.last
+                                ? "Choose each clock's window independently of the percentages. If that window is unavailable, its tightest window is used."
+                                : nil)
                     }
-                    Caption("Choose each clock's window independently of the percentages. If that window is unavailable, its tightest window is used.")
                     ChoiceRow(title: "Lit part", selection: $settings.menuBarClockFill,
                               choices: ClockFill.allCases, label: \.title)
                     SliderRow(title: "Unlit part", value: $settings.menuBarClockDim,
@@ -370,7 +373,6 @@ struct MenuBarPane: View {
                         SliderRow(title: "Ring thickness", value: $settings.menuBarRingWidth,
                                   range: 0.5...3, step: 0.25)
                     }
-                    Caption("The hand turns clockwise from 12 as the selected window passes.")
                 }
             }
 
@@ -379,9 +381,7 @@ struct MenuBarPane: View {
                     get: { settings.menuBarIcon || settings.menuBarReset.face != nil },
                     set: { settings.menuBarIcon = $0 }))
                     .disabled(settings.menuBarReset.face != nil)
-                if settings.menuBarReset.face != nil {
-                    Caption("The clock is drawn on the logo, so the logo stays while a clock is chosen.")
-                }
+                    .settingsCaption(settings.menuBarReset.face == nil ? nil : "The clock is drawn on the logo, so the logo stays while a clock is chosen.")
                 SliderRow(title: "Logo size", value: $settings.menuBarIconSize, range: 9...18, step: 0.5)
             }
 
@@ -390,13 +390,13 @@ struct MenuBarPane: View {
                 ChoiceRow(title: "Weight", selection: $settings.menuBarFontWeight,
                           choices: FontWeight.allCases, label: \.title)
                 Toggle("Fixed-width digits", isOn: $settings.menuBarMonospacedDigits)
-                Caption("Fixed-width digits keep the menu bar from shifting as the numbers change.")
+                    .settingsCaption("Fixed-width digits keep the menu bar from shifting as the numbers change.")
             }
 
             Section("Color") {
                 ChoiceRow(title: "Color", selection: $settings.menuBarColor,
                           choices: MenuBarColor.allCases, label: \.title)
-                Caption("Level colors and where they start are set in Colors.")
+                    .settingsCaption("Level colors and where they start are set in Colors.")
             }
 
             Section("Spacing") {
@@ -478,11 +478,13 @@ struct DetailsPane: View {
                 Toggle("Plan", isOn: $settings.detailsPlan)
                 Toggle("Bar", isOn: $settings.detailsBars)
                 Toggle("Weekly history", isOn: $settings.detailsWeeklyHistory)
-                Caption("Record weekly usage on this Mac. Charts appear 24 hours after the first reading and stay available across weekly resets.")
+                    .settingsCaption("Record weekly usage on this Mac. Charts appear 24 hours after the first reading and stay available across weekly resets.")
+                Toggle("Codex banked resets", isOn: $settings.detailsAvailableResets)
+                    .settingsCaption("Show how many resets you have and when the first one expires.")
                 Toggle("Time to reset", isOn: $settings.detailsCountdown)
                 Toggle("Reset time", isOn: $settings.detailsResetTime)
                 Toggle("Pace", isOn: $settings.detailsPace)
-                Caption("Pace projects your current rate to the end of the window: whether you'll run out first, or how much you'll have left.")
+                    .settingsCaption("Pace projects your current rate to the end of the window: whether you'll run out first, or how much you'll have left.")
                 Toggle("Last updated", isOn: $settings.detailsUpdated)
             }
 
@@ -492,7 +494,7 @@ struct DetailsPane: View {
 
             Section("Experimental") {
                 Toggle("Codex reset status", isOn: $settings.detailsCodexResets)
-                Caption("Show the latest reset, scheduled announcements, and AI forecasts from Codex Resets. Refreshes with your usage.")
+                    .settingsCaption("Show the latest reset, scheduled announcements, and AI forecasts from Codex Resets. Refreshes with your usage.")
                 Link("About Codex Resets", destination: CodexResetsStore.website)
             }
 
@@ -518,7 +520,7 @@ struct OverlayPane: View {
                 SliderRow(title: "Opacity", value: $settings.overlayOpacity,
                           range: 0.2...1, step: 0.05, format: SliderRow.percent)
                 Toggle("Click through", isOn: $settings.overlayClickThrough)
-                Caption("Clicks go to the window underneath. Turn this off to drag the overlay or use its refresh button.")
+                    .settingsCaption("Clicks go to the window underneath. Turn this off to drag the overlay or use its refresh button.")
                 Toggle("Lock position", isOn: $settings.overlayLocked)
                 LabeledContent("Position") {
                     Button("Reset Position", action: actions.resetOverlayPosition)
@@ -559,9 +561,7 @@ struct OverlayPane: View {
                 SliderRow(title: "Corner radius", value: $settings.overlayCornerRadius, range: 0...24, step: 1)
                 Toggle("Border", isOn: $settings.overlayBorder)
                     .disabled(settings.overlayBackground.usesLiquidGlass)
-                if settings.overlayBackground.usesLiquidGlass {
-                    Caption("Liquid Glass has its own reflective edge.")
-                }
+                    .settingsCaption(settings.overlayBackground.usesLiquidGlass ? "Liquid Glass has its own reflective edge." : nil)
             }
 
             Section("Window") {
@@ -598,13 +598,13 @@ struct ColorsPane: View {
                 SliderRow(title: "Almost out below", value: $settings.lowBelow,
                           range: 0...min(settings.midBelow, 99), step: 1, format: SliderRow.whole)
                 ColorRow(title: "Almost out", color: $settings.colorLow)
-                Caption("Levels go by how much is left, whichever percent you show. They color the bars in the overlay and details, and the menu bar when its color is on.")
+                    .settingsCaption("Levels go by how much is left, whichever percent you show. They color the bars in the overlay and details, and the menu bar when its color is on.")
             }
 
             Section("Provider logos") {
                 TintRow(title: "Claude", tint: $settings.claudeAccent)
                 TintRow(title: "Codex", tint: $settings.codexAccent)
-                Caption("Used in the overlay, the details window, and these settings. The menu bar logo always matches the menu bar.")
+                    .settingsCaption("Used in the overlay, the details window, and these settings. The menu bar logo always matches the menu bar.")
             }
 
             RestoreDefaults(section: .colors)

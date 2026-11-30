@@ -92,6 +92,8 @@ In **Menu Bar**, **Details**, and **Overlay**, select the windows you want under
 
 **Settings → Details → Weekly history** records successful weekly readings on your Mac. Charts appear 24 hours after the first reading and stay available across restarts and weekly resets. Each new week starts a fresh line. Turning this setting off hides the charts and pauses recording.
 
+**Settings → Details → Codex banked resets** shows how many resets you have. With two or more, **Earliest expiry** shows which date comes first. If Codex supplies only some dates, the row shows the earliest known expiry. Hover over the date for the exact local time. [Codex banked resets](https://help.openai.com/en/articles/20001498-how-resets-work-in-codex)
+
 **Codex reset status** shows the latest reset, scheduled announcements, and AI forecasts from [Codex Resets](https://codex-resets.com) in compact rows in the details menu. This experimental feature is on by default; you can turn it off in **Settings → Details → Experimental**. It reads the site's [public status API](https://codex-resets.com/api/docs) with each usage refresh and **Refresh Now**. Click the ↗ line in a row to open the original post, or hover the row to read its text. Forecasts come from this community service and are not confirmed resets; a scheduled time passing does not mean your account has been reset.
 
 ### Updates

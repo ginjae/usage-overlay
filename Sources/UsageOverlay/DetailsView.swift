@@ -102,7 +102,39 @@ private struct ProviderDetails: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+            if provider == .codex, settings.detailsAvailableResets {
+                bankedResets
+            }
         }
+    }
+
+    private var bankedResets: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text("Banked resets")
+                .fixedSize()
+            Spacer(minLength: 0)
+            if let summary = usage?.bankedResets?.summary(at: now) {
+                if let expiry = summary.expiry {
+                    let date = expiry.formatted(.dateTime.month(.abbreviated).day())
+                    let label = if summary.count == 1 {
+                        "expires"
+                    } else {
+                        summary.complete ? "Earliest expiry:" : "Earliest known expiry:"
+                    }
+                    Text("\(summary.count) · \(label) \(date)")
+                        .multilineTextAlignment(.trailing)
+                        .help(expiry.formatted(date: .complete, time: .shortened))
+                } else if summary.count > 0 {
+                    Text("\(summary.count) · \(summary.complete ? "no expiry" : "expiry unavailable")")
+                } else {
+                    Text("0")
+                }
+            } else {
+                Text(usage == nil ? "Loading…" : "Unavailable")
+            }
+        }
+        .font(.caption.monospacedDigit())
+        .foregroundStyle(.secondary)
     }
 }
 
