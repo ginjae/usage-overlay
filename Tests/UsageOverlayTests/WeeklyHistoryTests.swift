@@ -23,13 +23,15 @@ final class WeeklyHistoryTests: XCTestCase {
         let afterReset = try file.update(with: Snapshot(), now: firstReset)
         XCTAssertFalse(afterReset.showsCharts(at: unlock.addingTimeInterval(-1)))
         XCTAssertTrue(afterReset.showsCharts(at: unlock))
-        XCTAssertEqual(afterReset.series.first?.samples, [])
+        XCTAssertEqual(afterReset.series.first?.samples.map(\.used), [93])
+        let inactive = usage(0, at: firstReset, reset: nil).gauges[0]
+        XCTAssertNil(afterReset.series.first?.currentReset(for: inactive, at: firstReset))
         let next = try file.update(with: Snapshot(claude: usage(2, at: unlock, reset: firstReset.addingTimeInterval(week))), now: unlock)
         XCTAssertEqual(next.series.first?.samples.map(\.used), [2])
         XCTAssertTrue(next.showsCharts(at: unlock))
         let reopened = try file.update(with: Snapshot(), now: unlock.addingTimeInterval(week))
         XCTAssertTrue(reopened.showsCharts(at: unlock))
-        XCTAssertEqual(reopened.series.first?.samples, [])
+        XCTAssertNil(reopened.series.first?.currentReset(for: inactive, at: unlock.addingTimeInterval(week)))
     }
 
     func testLegacyHistoryKeepsPreviouslyVisibleCharts() throws {
@@ -58,6 +60,74 @@ final class WeeklyHistoryTests: XCTestCase {
         XCTAssertEqual(history.series[0].samples.map(\.used), [1])
     }
 
+    func testClaudeWeekSurvivesASessionResetAndAWeeklyResetTimeCorrection() throws {
+        var history = WeeklyHistory()
+        let reset = start.addingTimeInterval(week - 3600)
+        let sessionReset = start.addingTimeInterval(3600)
+        var before = usage(29, at: start, reset: reset)
+        before.gauges.append(Gauge(id: "session", label: "5-hour", percent: 100,
+                                   resetsAt: sessionReset, windowMinutes: 300))
+        history.record(Snapshot(claude: before), now: start)
+
+        let session = Gauge(id: "session", label: "5-hour", percent: 0, resetsAt: nil, windowMinutes: 300)
+        let sessionOnly = ProviderUsage(name: "Claude", gauges: [session], updatedAt: sessionReset)
+        history.record(Snapshot(claude: sessionOnly), now: sessionReset)
+        XCTAssertEqual(history.series.first?.samples.map(\.used), [29])
+        let incompleteWeek = usage(0, at: sessionReset, reset: nil)
+        history.record(Snapshot(claude: incompleteWeek), now: sessionReset)
+        XCTAssertEqual(history.series.first?.samples.map(\.used), [29])
+        XCTAssertEqual(history.series.first?.currentReset(for: incompleteWeek.gauges[0], at: sessionReset), reset)
+
+        let later = sessionReset.addingTimeInterval(60)
+        let correctedReset = reset.addingTimeInterval(60)
+        var after = usage(30, at: later, reset: correctedReset)
+        after.gauges.append(session)
+        let previous = try XCTUnwrap(history.series.first)
+        XCTAssertEqual(previous.currentReset(for: after.gauges[0], at: later), reset)
+        history.record(Snapshot(claude: after), now: later)
+        let corrected = try XCTUnwrap(history.series.first)
+        XCTAssertEqual(corrected.resetsAt, correctedReset)
+        XCTAssertEqual(corrected.samples.map(\.used), [29, 30])
+    }
+
+    func testClaudeReturnsToItsRecordedWeekAfterMultipleTemporaryResetChanges() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = WeeklyHistoryFile(url: folder.appendingPathComponent("history.json"))
+        let reset = start.addingTimeInterval(week - 3600)
+        _ = try file.update(with: Snapshot(claude: usage(29, at: start, reset: reset)), now: start)
+
+        let later = start.addingTimeInterval(120)
+        let other = usage(1, at: later, reset: later.addingTimeInterval(week))
+        let shifted = try file.update(with: Snapshot(claude: other), now: later)
+        XCTAssertEqual(shifted.series.first?.samples.map(\.used), [1])
+
+        let shiftedAgain = later.addingTimeInterval(120)
+        let another = usage(1, at: shiftedAgain, reset: shiftedAgain.addingTimeInterval(week))
+        let secondShift = try file.update(with: Snapshot(claude: another), now: shiftedAgain)
+        XCTAssertEqual(secondShift.series.first?.samples.map(\.date), [shiftedAgain])
+
+        let returned = shiftedAgain.addingTimeInterval(120)
+        let restored = try file.update(with: Snapshot(claude: usage(30, at: returned, reset: reset)), now: returned)
+        XCTAssertEqual(restored.series.first?.resetsAt, reset)
+        XCTAssertEqual(restored.series.first?.samples.map(\.used), [29, 30])
+    }
+
+    func testLaterClaudeResetKeepsReadingsOutsideTheRevisedChartRange() throws {
+        var history = WeeklyHistory()
+        let reset = start.addingTimeInterval(week)
+        for (minutes, used) in [(0.0, 2.0), (10, 3), (20, 5)] {
+            let date = start.addingTimeInterval(minutes * 60)
+            history.record(Snapshot(claude: usage(used, at: date, reset: reset)), now: date)
+        }
+        let later = start.addingTimeInterval(30 * 60)
+        let revisedReset = reset.addingTimeInterval(2 * 60)
+        history.record(Snapshot(claude: usage(12, at: later, reset: revisedReset)), now: later)
+        let series = try XCTUnwrap(history.series.first)
+        XCTAssertEqual(series.samples.map(\.used), [2, 3, 5, 12])
+        XCTAssertEqual(series.trendSamples.map(\.used), [3, 5, 12])
+    }
+
     func testTrendRemovesSmallStepsButKeepsASpikeAndTheLatestReading() {
         let levels = [15.0, 15, 16, 16, 17, 17, 18, 18, 19, 19, 20, 65, 20]
         let samples = levels.enumerated().map { index, used in
@@ -81,7 +151,7 @@ final class WeeklyHistoryTests: XCTestCase {
         history.record(Snapshot(claude: usage(35, at: later, reset: nil)), now: later)
         XCTAssertEqual(history.series.first { $0.id == "weekly" }?.samples.map(\.used), [30, 35])
         history.record(Snapshot(), now: reset)
-        XCTAssertTrue(history.series.allSatisfy { $0.samples.isEmpty })
+        XCTAssertTrue(history.series.allSatisfy { $0.currentReset(for: response.gauges[0], at: reset) == nil })
     }
 
     func testTwoWritersCanShareOneFileAndReloadBothProviders() throws {

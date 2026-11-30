@@ -7,20 +7,20 @@ struct WeeklyHistoryChart: View {
     let resetsAt: Date?
     @ObservedObject private var settings = Settings.shared
 
-    private var hasReadings: Bool { resetsAt == series.resetsAt && !series.samples.isEmpty }
+    private var hasReadings: Bool { resetsAt == series.resetsAt && !series.chartSamples.isEmpty }
     private let waitingMessage = "Waiting for this week’s first reading"
 
     var body: some View {
         GeometryReader { geometry in
             let end = resetsAt ?? series.resetsAt
-            let start = end.addingTimeInterval(-7 * 86400)
+            let start = end.addingTimeInterval(-WeeklyHistory.duration)
             let labelStep = geometry.size.width >= 380 ? 1 : 2
             let ticks = resetsAt == nil ? [] : (0...7).reversed().compactMap {
                 Calendar.current.date(byAdding: .day, value: -$0, to: end)
             }.filter { $0 >= start }
             let measure = kind == .remaining ? "Percent left" : "Percent used"
             Chart {
-                if hasReadings, let latest = series.samples.last {
+                if hasReadings, let latest = series.chartSamples.last {
                     let trend = series.trendSamples
                     let stops = historyColorStops(trend, from: start, to: end)
                     let hasLine = trend.count > 1
@@ -158,7 +158,8 @@ struct WeeklyHistoryChart: View {
     }
 
     private var accessibleRange: String {
-        guard let first = series.samples.first, let last = series.samples.last else { return "" }
+        let samples = series.chartSamples
+        guard let first = samples.first, let last = samples.last else { return "" }
         func point(_ sample: WeeklyHistory.Sample) -> String {
             let percent = Int(kind.percent(used: sample.used).rounded())
             return "\(percent)% \(kind.word) on \(sample.date.formatted(date: .abbreviated, time: .shortened))"
@@ -171,10 +172,11 @@ extension WeeklyHistory.Series {
     /// Drop deviations of at most one percentage point before interpolating the display line.
     /// The original readings remain available for storage, the endpoint and accessibility.
     var trendSamples: [WeeklyHistory.Sample] {
-        guard samples.count > 2 else { return samples }
-        let last = samples.count - 1
-        var keep = Set([0, last])
-        var sections = [0...last]
+        let samples = chartSamples
+        guard samples.count > 2 else { return Array(samples) }
+        let first = samples.startIndex, last = samples.endIndex - 1
+        var keep = Set([first, last])
+        var sections = [first...last]
         while let section = sections.popLast() {
             let left = section.lowerBound, right = section.upperBound
             let a = samples[left], b = samples[right]

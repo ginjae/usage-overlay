@@ -209,9 +209,8 @@ final class UsageStore: ObservableObject {
                 next.codex = current.codex ? Self.merge(new: codex, old: next.codex) : nil
                 if next != self.snapshot { self.snapshot = next }
                 if self.isRunning, current.weeklyHistory {
-                    // Only record gauges returned by this refresh. A failed read leaves old gauges in next.
-                    let fresh = Snapshot(claude: claude?.gauges.isEmpty == false ? next.claude : nil,
-                                         codex: codex?.gauges.isEmpty == false ? next.codex : nil)
+                    // Record the CLI response before cached reset times are filled in for display.
+                    let fresh = Snapshot(claude: current.claude ? claude : nil, codex: current.codex ? codex : nil)
                     self.updateWeeklyHistory(with: fresh)
                 }
                 var refreshed: Set<Provider> = []
@@ -264,7 +263,7 @@ final class UsageStore: ObservableObject {
         merged.gauges = new.gauges.map { gauge in
             guard gauge.resetsAt == nil, gauge.percent > 0,
                   let updatedAt = new.updatedAt,
-                  let previous = old.gauges.first(where: { $0.label == gauge.label })?.resetsAt,
+                  let previous = old.gauges.first(where: { $0.id == gauge.id && $0.windowMinutes == gauge.windowMinutes })?.resetsAt,
                   previous > updatedAt
             else { return gauge }
             var filled = gauge

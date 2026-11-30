@@ -2,6 +2,8 @@ import Darwin
 import Foundation
 
 struct WeeklyHistory: Codable, Equatable {
+    static let duration: TimeInterval = 7 * 86400
+
     struct Sample: Codable, Equatable {
         let date: Date
         let used: Double
@@ -14,14 +16,33 @@ struct WeeklyHistory: Codable, Equatable {
         var resetsAt: Date
         var samples: [Sample]
 
+        var chartSamples: ArraySlice<Sample> {
+            let start = resetsAt.addingTimeInterval(-WeeklyHistory.duration)
+            return samples.drop(while: { $0.date < start })
+        }
+
         func currentReset(for gauge: Gauge, at now: Date) -> Date? {
-            let reset = gauge.resetsAt ?? (gauge.percent > 0 ? resetsAt : nil)
-            return reset.flatMap { $0 > now ? $0 : nil }
+            let hasKnownReset = gauge.percent > 0 || (provider == Provider.claude.name && !samples.isEmpty)
+            guard let reset = gauge.resetsAt ?? (hasKnownReset ? resetsAt : nil), reset > now else { return nil }
+            return resetsAt > now && accepts(reset: reset, used: gauge.percent) ? resetsAt : reset
+        }
+
+        fileprivate func matchesReset(_ reset: Date) -> Bool {
+            abs(resetsAt.timeIntervalSince(reset)) < 60
+        }
+
+        fileprivate func accepts(reset: Date, used: Double) -> Bool {
+            if matchesReset(reset) { return true }
+            // A revised Claude window can still include the last reading.
+            guard provider == Provider.claude.name, let last = samples.last else { return false }
+            return used >= last.used && (0...WeeklyHistory.duration).contains(reset.timeIntervalSince(last.date))
         }
     }
 
     private(set) var series: [Series] = []
     private var waitingUntil: Date?
+    // Keep displaced Claude cycles through their reset, in case the server returns to them.
+    private var interruptedClaudeCycles: [Series]?
 
     func showsCharts(at now: Date) -> Bool {
         // Files written before the one-day delay already showed charts for these series.
@@ -30,40 +51,52 @@ struct WeeklyHistory: Codable, Equatable {
 
     mutating func record(_ fresh: Snapshot, now: Date) {
         if let waitingUntil, now >= waitingUntil { self.waitingUntil = nil }
-        // Keep the window identity so its chart survives the gap between cycles.
-        for index in series.indices where series[index].resetsAt <= now {
+        // Keep Claude's readings until the next response can clarify a revised reset time.
+        for index in series.indices where series[index].provider != Provider.claude.name && series[index].resetsAt <= now {
             series[index].samples.removeAll()
         }
+        var interrupted = interruptedClaudeCycles?.filter { $0.resetsAt > now } ?? []
         for provider in Provider.allCases {
             guard let usage = provider.usage(in: fresh), let date = usage.updatedAt, date <= now else { continue }
             for gauge in usage.gauges where gauge.windowMinutes == 10080 {
                 let index = series.firstIndex { $0.provider == provider.name && $0.id == gauge.id }
                 let knownReset = index.map { series[$0].resetsAt }
                 guard let reset = gauge.resetsAt ?? (gauge.percent > 0 ? knownReset : nil),
-                      reset > now, reset.timeIntervalSince(date) <= 7 * 86400 + 60,
+                      reset > now, reset.timeIntervalSince(date) <= Self.duration + 60,
                       (0...100).contains(gauge.percent) else { continue }
                 let sample = Sample(date: date, used: gauge.percent)
                 if series.isEmpty {
                     waitingUntil = date.addingTimeInterval(24 * 3600)
                 }
-                if let index, let last = series[index].samples.last {
-                    guard date > last.date else { continue }
-                    if abs(series[index].resetsAt.timeIntervalSince(reset)) < 60 {
-                        series[index].resetsAt = reset
-                        // Keep the start and the latest observation of a flat stretch.
-                        let points = series[index].samples
-                        if points.count >= 2, last.used == sample.used, points[points.count - 2].used == sample.used {
-                            series[index].samples.removeLast()
-                        }
-                        series[index].samples.append(sample)
-                        continue
-                    }
-                }
                 let cycle = Series(provider: provider.name, id: gauge.id, label: gauge.label,
                                    resetsAt: reset, samples: [sample])
-                if let index { series[index] = cycle } else { series.append(cycle) }
+                guard let index, let latest = series[index].samples.last else {
+                    if let index { series[index] = cycle } else { series.append(cycle) }
+                    continue
+                }
+                guard date > latest.date else { continue }
+                var current = series[index]
+                if provider == .claude, !current.matchesReset(reset),
+                   let retained = interrupted.firstIndex(where: { $0.id == gauge.id && $0.matchesReset(reset) }) {
+                    if current.resetsAt > now { interrupted.append(current) }
+                    current = interrupted.remove(at: retained)
+                }
+                if current.accepts(reset: reset, used: sample.used) {
+                    current.resetsAt = reset
+                    // Keep the start and the latest observation of a flat stretch.
+                    let points = current.samples
+                    if points.count >= 2, points.last?.used == sample.used, points[points.count - 2].used == sample.used {
+                        current.samples.removeLast()
+                    }
+                    current.samples.append(sample)
+                    series[index] = current
+                } else {
+                    if provider == .claude, current.resetsAt > now { interrupted.append(current) }
+                    series[index] = cycle
+                }
             }
         }
+        interruptedClaudeCycles = interrupted.isEmpty ? nil : interrupted
     }
 }
 
