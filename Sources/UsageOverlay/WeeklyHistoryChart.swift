@@ -9,15 +9,13 @@ struct WeeklyHistoryChart: View {
 
     private var hasReadings: Bool { resetsAt == series.resetsAt && !series.chartSamples.isEmpty }
     private let waitingMessage = "Waiting for this week’s first reading"
+    private let axisFont = Font.system(size: 9, weight: .regular).monospacedDigit()
 
     var body: some View {
         GeometryReader { geometry in
+            let staggerDates = geometry.size.width < 270
             let end = resetsAt ?? series.resetsAt
             let start = end.addingTimeInterval(-WeeklyHistory.duration)
-            let labelStep = geometry.size.width >= 380 ? 1 : 2
-            let ticks = resetsAt == nil ? [] : (0...7).reversed().compactMap {
-                Calendar.current.date(byAdding: .day, value: -$0, to: end)
-            }.filter { $0 >= start }
             let measure = kind == .remaining ? "Percent left" : "Percent used"
             Chart {
                 if hasReadings, let latest = series.chartSamples.last {
@@ -57,15 +55,21 @@ struct WeeklyHistoryChart: View {
             .chartXScale(domain: start...end, range: .plotDimension(padding: 0))
             .chartYScale(domain: 0.0...100.0, range: .plotDimension(padding: 0))
             .chartXAxis {
-                AxisMarks(preset: .aligned, position: .bottom, values: ticks) { tick in
-                    AxisTick(length: 3).foregroundStyle(Color.secondary)
-                    let daysBeforeReset = ticks.count - 1 - tick.index
-                    if daysBeforeReset.isMultiple(of: labelStep), let date = tick.as(Date.self) {
-                        AxisValueLabel(centered: false, anchor: .top,
-                                       collisionResolution: .disabled, horizontalSpacing: 0) {
-                            Text(date, format: .dateTime.month(.defaultDigits).day())
-                                .font(.system(size: 10, weight: .regular).monospacedDigit())
-                                .foregroundStyle(Color.primary.opacity(0.62))
+                if resetsAt != nil {
+                    AxisMarks(preset: .aligned, position: .bottom,
+                              values: .stride(by: .day, roundLowerBound: false, roundUpperBound: false, calendar: .current)) { tick in
+                        // A short tick can fall entirely in a gap of the default date-axis dash pattern.
+                        AxisTick(centered: false, length: 3, stroke: StrokeStyle(lineWidth: 0.75))
+                            .foregroundStyle(Color.secondary)
+                        if let date = tick.as(Date.self) {
+                            AxisValueLabel(centered: false, anchor: .top,
+                                           collisionResolution: .disabled, horizontalSpacing: 0) {
+                                Text(date, format: .dateTime.month(.defaultDigits).day())
+                                    .font(axisFont)
+                                    .foregroundStyle(Color.primary.opacity(0.62))
+                                    .padding(.top, staggerDates && !tick.index.isMultiple(of: 2) ? 12 : 0)
+                                    .padding(.trailing, 4)
+                            }
                         }
                     }
                 }
@@ -76,11 +80,12 @@ struct WeeklyHistoryChart: View {
                         AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5, dash: [2, 3]))
                             .foregroundStyle(Color.secondary.opacity(0.38))
                     }
-                    AxisTick(length: 3).foregroundStyle(Color.secondary)
+                    AxisTick(centered: false, length: 3, stroke: StrokeStyle(lineWidth: 0.75))
+                        .foregroundStyle(Color.secondary)
                     AxisValueLabel(centered: false) {
                         if let percent = tick.as(Int.self) {
                             Text(Double(percent) / 100, format: .percent.precision(.fractionLength(0)))
-                                .font(.system(size: 10, weight: .regular).monospacedDigit())
+                                .font(axisFont)
                                 .foregroundStyle(Color.primary.opacity(0.62))
                         }
                     }
@@ -103,7 +108,6 @@ struct WeeklyHistoryChart: View {
                     }
                 }
             }
-            .padding(.trailing, ticks.isEmpty ? 0 : 14)
         }
         .frame(height: 98)
         .padding(.top, 4)
