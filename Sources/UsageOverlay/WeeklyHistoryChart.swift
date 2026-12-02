@@ -20,7 +20,7 @@ struct WeeklyHistoryChart: View {
             Chart {
                 if hasReadings, let latest = series.chartSamples.last {
                     let trend = series.trendSamples
-                    let stops = historyColorStops(trend, from: start, to: end)
+                    let stops = historyColorStops(trend)
                     let hasLine = trend.count > 1
                     if hasLine {
                         // On a weekly axis a refill can span less than a pixel in time.
@@ -28,18 +28,25 @@ struct WeeklyHistoryChart: View {
                         let stroke = LinearGradient(stops: stops.byRemaining,
                                                     startPoint: kind == .remaining ? .bottom : .top,
                                                     endPoint: kind == .remaining ? .top : .bottom)
-                        RectangleMark()
-                            .foregroundStyle(LinearGradient(stops: stops.byDate, startPoint: .leading, endPoint: .trailing))
-                            .alignsMarkStylesWithPlotArea()
-                            .mask {
-                                ForEach(trend, id: \.date) { sample in
-                                    AreaMark(x: .value("Date", sample.date), y: .value(measure, kind.percent(used: sample.used)))
-                                        .interpolationMethod(.monotone)
-                                        .foregroundStyle(LinearGradient(colors: [.black.opacity(0.32), .black.opacity(0.04)],
-                                                                        startPoint: .top, endPoint: .bottom))
-                                }
+                        // Use date-bounded gradients. The onscreen renderer can merge stops
+                        // in a week-wide gradient and carry the pre-refill color past the jump.
+                        Plot {
+                            ForEach(stops.byDate.indices.dropLast(), id: \.self) { index in
+                                let left = stops.byDate[index], right = stops.byDate[index + 1]
+                                RectangleMark(xStart: .value("Date", left.date), xEnd: .value("Date", right.date))
+                                    .foregroundStyle(LinearGradient(colors: [left.color, right.color],
+                                                                    startPoint: .leading, endPoint: .trailing))
                             }
-                            .accessibilityHidden(true)
+                        }
+                        .mask {
+                            ForEach(trend, id: \.date) { sample in
+                                AreaMark(x: .value("Date", sample.date), y: .value(measure, kind.percent(used: sample.used)))
+                                    .interpolationMethod(.monotone)
+                                    .foregroundStyle(LinearGradient(colors: [.black.opacity(0.32), .black.opacity(0.04)],
+                                                                    startPoint: .top, endPoint: .bottom))
+                            }
+                        }
+                        .accessibilityHidden(true)
                         ForEach(trend, id: \.date) { sample in
                             LineMark(x: .value("Date", sample.date), y: .value(measure, kind.percent(used: sample.used)))
                                 .interpolationMethod(.monotone)
@@ -119,8 +126,8 @@ struct WeeklyHistoryChart: View {
         .accessibilityValue(hasReadings ? accessibleRange : waitingMessage)
     }
 
-    private func historyColorStops(_ samples: [WeeklyHistory.Sample], from start: Date, to end: Date)
-        -> (byRemaining: [Gradient.Stop], byDate: [Gradient.Stop]) {
+    private func historyColorStops(_ samples: [WeeklyHistory.Sample])
+        -> (byRemaining: [Gradient.Stop], byDate: [(date: Date, color: Color)]) {
         let limits = [0, settings.lowBelow, settings.midBelow, 100].map { min(100, max(0, $0)) }.sorted()
         var anchors: [(remaining: CGFloat, color: NSColor)] = []
         for (lower, upper) in zip(limits, limits.dropFirst()) where lower < upper {
@@ -144,12 +151,11 @@ struct WeeklyHistoryChart: View {
         // Each column of the fill takes its color from the remaining quota at that time.
         let levels = anchors.map(\.remaining)
         let palette = NSGradient(colors: anchors.map(\.color), atLocations: levels, colorSpace: .sRGB)
-        let duration = end.timeIntervalSince(start)
-        var stops: [Gradient.Stop] = []
+        var stops: [(date: Date, color: Color)] = []
         func append(_ date: Date, _ remaining: Double) {
             let color = palette?.interpolatedColor(atLocation: remaining)
                 ?? settings.color(for: settings.level(remaining: remaining * 100)).nsColor
-            stops.append(.init(color: Color(nsColor: color), location: date.timeIntervalSince(start) / duration))
+            stops.append((date, Color(nsColor: color)))
         }
         for (a, b) in zip(samples, samples.dropFirst()) {
             let left = 1 - a.used / 100, right = 1 - b.used / 100
