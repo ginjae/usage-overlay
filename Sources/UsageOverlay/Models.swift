@@ -125,9 +125,11 @@ enum Format {
         return "\(m)m"
     }
 
-    /// 리셋 시각은 남은 기간과 관계없이 항상 요일과 시간으로 표시한다.
+    /// 리셋 날짜를 요일과 시각 앞에 표시한다.
     static func clock(_ date: Date) -> String {
-        date.formatted(.dateTime.weekday(.abbreviated).hour().minute())
+        let monthDay = date.formatted(.dateTime.month(.defaultDigits).day())
+        let weekdayTime = date.formatted(.dateTime.weekday(.abbreviated).hour().minute())
+        return "\(monthDay) \(weekdayTime)"
     }
 
     /// 보여 주는 값 가운데 가장 오래된 것의 나이. 늘 떠 있는 자리라 조용하면 멈춘 건지 최신인 건지 알 수 없다.

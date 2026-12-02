@@ -170,7 +170,7 @@ private struct WindowDetails: View {
         }
     }
 
-    /// "Resets in 2h 10m · Sat 3:20 PM". 카운트다운과 시각 중 켠 것만 잇는다.
+    /// "Resets in 2h 10m · 12/9 Wed 9:39 AM". 카운트다운과 시각 중 켠 것만 잇는다.
     private var resetLine: String? {
         guard let resetsAt = gauge.resetsAt else { return nil }
         let countdown = Format.remaining(until: resetsAt, from: now)
