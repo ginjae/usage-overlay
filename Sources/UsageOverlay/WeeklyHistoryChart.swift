@@ -23,9 +23,13 @@ struct WeeklyHistoryChart: View {
                     let stops = historyColorStops(trend, from: start, to: end)
                     let hasLine = trend.count > 1
                     if hasLine {
-                        let gradient = LinearGradient(stops: stops, startPoint: .leading, endPoint: .trailing)
+                        // On a weekly axis a refill can span less than a pixel in time.
+                        // Color the stroke by its height so steep changes still cross every level.
+                        let stroke = LinearGradient(stops: stops.byRemaining,
+                                                    startPoint: kind == .remaining ? .bottom : .top,
+                                                    endPoint: kind == .remaining ? .top : .bottom)
                         RectangleMark()
-                            .foregroundStyle(gradient)
+                            .foregroundStyle(LinearGradient(stops: stops.byDate, startPoint: .leading, endPoint: .trailing))
                             .alignsMarkStylesWithPlotArea()
                             .mask {
                                 ForEach(trend, id: \.date) { sample in
@@ -40,11 +44,11 @@ struct WeeklyHistoryChart: View {
                             LineMark(x: .value("Date", sample.date), y: .value(measure, kind.percent(used: sample.used)))
                                 .interpolationMethod(.monotone)
                                 .lineStyle(StrokeStyle(lineWidth: 1.7, lineCap: .round, lineJoin: .round))
-                                .foregroundStyle(gradient)
+                                .foregroundStyle(stroke)
                                 .alignsMarkStylesWithPlotArea()
                         }
                     }
-                    if let color = stops.last?.color {
+                    if let color = stops.byDate.last?.color {
                         PointMark(x: .value("Date", latest.date), y: .value(measure, kind.percent(used: latest.used)))
                             .symbolSize(hasLine ? 16 : 20)
                             .foregroundStyle(color.opacity(hasLine ? 0.5 : 1))
@@ -115,7 +119,8 @@ struct WeeklyHistoryChart: View {
         .accessibilityValue(hasReadings ? accessibleRange : waitingMessage)
     }
 
-    private func historyColorStops(_ samples: [WeeklyHistory.Sample], from start: Date, to end: Date) -> [Gradient.Stop] {
+    private func historyColorStops(_ samples: [WeeklyHistory.Sample], from start: Date, to end: Date)
+        -> (byRemaining: [Gradient.Stop], byDate: [Gradient.Stop]) {
         let limits = [0, settings.lowBelow, settings.midBelow, 100].map { min(100, max(0, $0)) }.sorted()
         var anchors: [(remaining: CGFloat, color: NSColor)] = []
         for (lower, upper) in zip(limits, limits.dropFirst()) where lower < upper {
@@ -136,7 +141,7 @@ struct WeeklyHistoryChart: View {
             }
         }
 
-        // Project the palette onto time so every column of the fill matches the stroke above it.
+        // Each column of the fill takes its color from the remaining quota at that time.
         let levels = anchors.map(\.remaining)
         let palette = NSGradient(colors: anchors.map(\.color), atLocations: levels, colorSpace: .sRGB)
         let duration = end.timeIntervalSince(start)
@@ -158,7 +163,7 @@ struct WeeklyHistoryChart: View {
         if let last = samples.last {
             append(last.date, 1 - last.used / 100)
         }
-        return stops
+        return (anchors.map { .init(color: Color(nsColor: $0.color), location: $0.remaining) }, stops)
     }
 
     private var accessibleRange: String {

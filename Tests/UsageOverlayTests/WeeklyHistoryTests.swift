@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import UsageOverlay
 
@@ -137,6 +138,44 @@ final class WeeklyHistoryTests: XCTestCase {
                                           resetsAt: start.addingTimeInterval(week), samples: samples)
         XCTAssertEqual(series.trendSamples, [samples[0], samples[10], samples[11], samples[12]])
         XCTAssertEqual(series.samples, samples)
+    }
+
+    @MainActor
+    func testNearVerticalRefillStrokeChangesColorInBothDisplayModes() throws {
+        let defaults = Prefs.defaults
+        let previous = defaults.volatileDomain(forName: "NSArgumentDomain")
+        defer { defaults.setVolatileDomain(previous, forName: "NSArgumentDomain") }
+        defaults.setVolatileDomain(["colors.low": "#FF0000FF", "colors.mid": "#FFFF00FF",
+                                    "colors.high": "#00FF00FF", "colors.lowBelow": 35.0, "colors.midBelow": 65.0],
+                                   forName: "NSArgumentDomain")
+        let refill = start.addingTimeInterval(week / 2)
+        let series = WeeklyHistory.Series(provider: "Claude", id: "weekly", label: "Weekly",
+                                          resetsAt: start.addingTimeInterval(week),
+                                          samples: [.init(date: refill, used: 99),
+                                                    .init(date: refill.addingTimeInterval(3), used: 0)])
+        for kind in [PercentKind.remaining, .used] {
+            let chart = WeeklyHistoryChart(series: series, kind: kind, resetsAt: series.resetsAt)
+                .frame(width: 272).background(Color.white).environment(\.colorScheme, .light)
+            let renderer = ImageRenderer(content: chart)
+            renderer.scale = 2
+            let bitmap = NSBitmapImageRep(cgImage: try XCTUnwrap(renderer.cgImage))
+            var redRows = Set<Int>(), greenRows = Set<Int>()
+            // The only colored mark near the center is the refill. Look across its width
+            // to tolerate subpixel placement and count enough rows to exclude the endpoint dot.
+            for y in 0..<bitmap.pixelsHigh {
+                for x in (bitmap.pixelsWide / 2)..<(bitmap.pixelsWide * 2 / 3) {
+                    guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                    let difference = color.redComponent - color.greenComponent
+                    if difference > 0.5 { redRows.insert(y) }
+                    if difference < -0.5 { greenRows.insert(y) }
+                }
+            }
+            XCTAssertGreaterThan(redRows.count, 8, kind.word)
+            XCTAssertGreaterThan(greenRows.count, 8, kind.word)
+            let upper = kind == .remaining ? greenRows : redRows
+            let lower = kind == .remaining ? redRows : greenRows
+            XCTAssertLessThan(try XCTUnwrap(upper.max()), try XCTUnwrap(lower.min()), kind.word)
+        }
     }
 
     func testOnlyActiveWeeklyGaugesAreRecordedAndAnUnknownResetIsNotInvented() {
