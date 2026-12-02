@@ -174,7 +174,8 @@ private struct Backdrop: ViewModifier {
         #if compiler(>=6.2)
         if #available(macOS 26, *), background == .liquidGlass {
             content
-                .glassEffect(.clear, in: shape)
+                // Keep text in the panel's appearance when AppKit snapshots it for the shards.
+                .background { Color.clear.glassEffect(.clear, in: shape) }
                 // 맑은 유리 아래에 옅은 바탕을 두어 밝고 어두운 배경 모두에서 글자를 읽을 수 있게 한다.
                 .background((colorScheme == .dark ? Color.black : Color.white)
                     .opacity(colorScheme == .dark ? 0.3 : 0.45), in: shape)
