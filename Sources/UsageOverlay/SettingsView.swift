@@ -177,7 +177,7 @@ struct SettingsView: View {
             case .details:
                 return "menu preview providers windows selected percent left used plan bar weekly history chart graph available banked resets earliest expiration expiry time to reset reset time pace last updated width experimental codex reset status announcements scheduled watch forecasts"
             case .overlay:
-                return "floating panel visibility show overlay opacity click through lock position reset position providers windows selected provider name plan window name bar percent time to reset last updated refresh button width text size bar thickness background material liquid glass corner radius border every space keep above other windows"
+                return "floating panel visibility show overlay opacity click through lock position reset position providers windows selected provider name plan window name bar percent time to reset last updated refresh button width text size bar thickness background appearance system light dark mode theme material liquid glass corner radius border every space keep above other windows"
             case .colors:
                 return "levels plenty left running low almost out level colors provider logos text color"
             }
@@ -535,33 +535,36 @@ struct ProviderWindowRows: View {
     private var checkedLabels: Set<String> { selection.checkedLabels(in: labels, gauges: gauges) }
 
     var body: some View {
-        Toggle(isOn: $settings[dynamicMember: shown]) {
-            HStack(spacing: 6) {
-                Image(nsImage: provider.icon)
-                    .resizable()
-                    .renderingMode(.template)
-                    .interpolation(.high)
-                    .frame(width: 13, height: 13)
-                    .foregroundStyle(settings[keyPath: provider.accent].color)
-                Text(provider.name).fontWeight(.medium)
-            }
-        }
-        .toggleStyle(.switch)
-
-        LabeledContent("Windows") {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 14) { windowOptions }
-                    .fixedSize(horizontal: true, vertical: false)
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 86), spacing: 10, alignment: .leading)],
-                          alignment: .trailing, spacing: 6) {
-                    windowOptions
+        VStack(alignment: .leading, spacing: 10) {
+            Toggle(isOn: $settings[dynamicMember: shown]) {
+                HStack(spacing: 6) {
+                    Image(nsImage: provider.icon)
+                        .resizable()
+                        .renderingMode(.template)
+                        .interpolation(.high)
+                        .frame(width: 13, height: 13)
+                        .foregroundStyle(settings[keyPath: provider.accent].color)
+                    Text(provider.name).fontWeight(.medium)
                 }
             }
-            .toggleStyle(.checkbox)
+            .toggleStyle(.switch)
+
+            LabeledContent("Windows") {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 14) { windowOptions }
+                        .fixedSize(horizontal: true, vertical: false)
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 86), spacing: 10, alignment: .leading)],
+                              alignment: .trailing, spacing: 6) {
+                        windowOptions
+                    }
+                }
+                .toggleStyle(.checkbox)
+            }
+            .settingsCaption("Control-click to show all \(provider.name) windows or just the one with the least quota left.")
+            .contentShape(Rectangle())
+            .contextMenu { windowModePicker }
+            .disabled(!settings[keyPath: shown])
         }
-        .contentShape(Rectangle())
-        .contextMenu { windowModePicker }
-        .disabled(!settings[keyPath: shown])
     }
 
     private var windowOptions: some View {

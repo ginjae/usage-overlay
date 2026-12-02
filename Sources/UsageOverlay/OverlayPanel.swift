@@ -59,6 +59,7 @@ final class OverlayPanel: NSPanel {
 
     /// 창의 성질을 설정에 맞춘다. 내용은 OverlayView 가 설정을 직접 따라 그린다.
     func apply(_ settings: Settings) {
+        appearance = settings.overlayAppearance.nsAppearance
         keepsGlassActive = settings.overlayBackground.usesLiquidGlass
         alphaValue = settings.overlayOpacity
         ignoresMouseEvents = settings.overlayClickThrough

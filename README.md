@@ -70,6 +70,8 @@ Click the menu bar item for the details menu. It lists each window's time to res
 
 The overlay starts hidden and shows **5-hour** and **Weekly** for each provider. It floats above other windows on every Space, including full screen, and stays where you drag it. Set its opacity, click-through, columns, size, and background in **Settings → Overlay**. Choose **Glass**, **Solid**, or, on macOS 26 and later, **Liquid Glass** with a clear, reflective surface. Liquid Glass keeps its active appearance while you work in other apps and is the default on supported Macs. Your first launch after updating to v1.5.0 selects Liquid Glass once; any background you choose afterward is kept. Earlier Clear Glass, Light Glass, and Frosted Glass selections now use Glass.
 
+In **Settings → Overlay → Background**, set **Appearance** to **System**, **Light**, or **Dark**. System follows your Mac’s appearance.
+
 ### Settings
 
 <picture>

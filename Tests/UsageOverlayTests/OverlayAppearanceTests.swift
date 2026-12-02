@@ -4,6 +4,26 @@ import XCTest
 @testable import UsageOverlay
 
 final class OverlayAppearanceTests: XCTestCase {
+    func testAppearanceSwitchesOnThePanelAndReturnsToSystem() {
+        let defaults = Prefs.defaults
+        let previous = defaults.volatileDomain(forName: "NSArgumentDomain")
+        defer { defaults.setVolatileDomain(previous, forName: "NSArgumentDomain") }
+        let panel = OverlayPanel(store: UsageStore())
+        defer { panel.close() }
+        let view = NSView()
+        panel.contentView = view
+        let inherited = view.effectiveAppearance.name
+        let appAppearance = NSApp?.appearance
+
+        for (choice, expected) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua), ("system", inherited)] {
+            defaults.setVolatileDomain(["overlay.appearance": choice, "overlayVisible": false], forName: "NSArgumentDomain")
+            panel.apply(Settings.shared)
+            XCTAssertEqual(view.effectiveAppearance.name, expected)
+            XCTAssertTrue(NSApp?.appearance === appAppearance)
+        }
+        XCTAssertNil(panel.appearance)
+    }
+
     func testLiquidGlassKeepsActiveAppearanceWithoutTakingFocus() throws {
         guard drawsLiquidGlass else { throw XCTSkip("Liquid Glass requires a macOS 26 SDK and runtime") }
         let selector = NSSelectorFromString("_hasActiveAppearance")

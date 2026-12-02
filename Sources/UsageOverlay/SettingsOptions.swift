@@ -363,6 +363,20 @@ enum FontWeight: String, CaseIterable, PrefValue {
     }
 }
 
+enum OverlayAppearance: String, CaseIterable, PrefValue {
+    case system, light, dark
+
+    var title: String { rawValue.capitalized }
+
+    var nsAppearance: NSAppearance? {
+        switch self {
+        case .system: return nil
+        case .light: return NSAppearance(named: .aqua)
+        case .dark: return NSAppearance(named: .darkAqua)
+        }
+    }
+}
+
 enum OverlayBackground: String, CaseIterable, PrefValue {
     case liquidGlass, regular, solid
 

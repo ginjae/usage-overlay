@@ -31,8 +31,9 @@ struct GeneralPane: View {
 
             Section("Providers") {
                 Toggle("Claude", isOn: $settings.claudeEnabled)
+                    .settingsCaption("Turn off to hide Claude and pause its usage checks.")
                 Toggle("Codex", isOn: $settings.codexEnabled)
-                    .settingsCaption("Turning a provider off hides it and pauses its usage checks.")
+                    .settingsCaption("Turn off to hide Codex and pause its usage checks.")
                 ChoiceRow(title: "Order", selection: $settings.providerOrder,
                           choices: ProviderOrder.allCases, label: \.title)
             }
@@ -40,7 +41,6 @@ struct GeneralPane: View {
             Section("Command-line tools") {
                 CLIPathRow(name: "claude", path: $settings.claudePath, store: store, refresh: actions.refresh)
                 CLIPathRow(name: "codex", path: $settings.codexPath, store: store, refresh: actions.refresh)
-                    .settingsCaption("Leave a path empty to look in the usual install locations.")
             }
 
             RestoreDefaults(section: .general)
@@ -88,6 +88,7 @@ private struct CLIPathRow: View {
                 Button("Choose…", action: choose)
             }
             Caption(status)
+            Caption("Leave the path empty to find \(name) automatically.")
         }
         .onAppear { draft = path }
         .onChange(of: focused) { _, focused in if !focused { commit() } }
@@ -361,9 +362,7 @@ struct MenuBarPane: View {
                         ChoiceRow(title: "\(provider.name) window", selection: $settings[dynamicMember: provider.menuBarClockWindow],
                                   choices: provider.clockWindowChoices, label: \.title)
                             .disabled(!settings[keyPath: provider.menuBarShown])
-                            .settingsCaption(provider == settings.providerOrder.providers.last
-                                ? "Choose each clock's window independently of the percentages. If that window is unavailable, its tightest window is used."
-                                : nil)
+                            .settingsCaption("The \(provider.name) clock can track a window even when its percentage is hidden. If that window is unavailable, it uses the one with the least quota left.")
                     }
                     ChoiceRow(title: "Lit part", selection: $settings.menuBarClockFill,
                               choices: ClockFill.allCases, label: \.title)
@@ -556,6 +555,8 @@ struct OverlayPane: View {
             }
 
             Section("Background") {
+                ChoiceRow(title: "Appearance", selection: $settings.overlayAppearance,
+                          choices: OverlayAppearance.allCases, label: \.title)
                 ChoiceRow(title: "Material", selection: $settings.overlayBackground,
                           choices: OverlayBackground.choices, label: \.title)
                 SliderRow(title: "Corner radius", value: $settings.overlayCornerRadius, range: 0...24, step: 1)
@@ -584,7 +585,7 @@ struct ColorsPane: View {
         Form {
             PaneHeader(.colors)
 
-            Section("Levels") {
+            Section {
                 // 세 단계가 실제로 어떻게 보이는지. 각 단계 한가운데 값으로 막대를 채운다.
                 HStack(spacing: 12) {
                     ForEach([Level.high, .mid, .low], id: \.self) { level in
@@ -598,13 +599,15 @@ struct ColorsPane: View {
                 SliderRow(title: "Almost out below", value: $settings.lowBelow,
                           range: 0...min(settings.midBelow, 99), step: 1, format: SliderRow.whole)
                 ColorRow(title: "Almost out", color: $settings.colorLow)
-                    .settingsCaption("Levels go by how much is left, whichever percent you show. They color the bars in the overlay and details, and the menu bar when its color is on.")
+            } header: {
+                Text("Levels")
+            } footer: {
+                Caption("Levels go by how much is left, whichever percent you show. They color the bars in the overlay and details, and the menu bar when its color is on.")
             }
 
             Section("Provider logos") {
                 TintRow(title: "Claude", tint: $settings.claudeAccent)
                 TintRow(title: "Codex", tint: $settings.codexAccent)
-                    .settingsCaption("Used in the overlay, the details window, and these settings. The menu bar logo always matches the menu bar.")
             }
 
             RestoreDefaults(section: .colors)
@@ -637,5 +640,6 @@ private struct TintRow: View {
                     .labelsHidden()
             }
         }
+        .settingsCaption("Sets the \(title) logo color in the overlay, details, and settings. The menu bar logo matches the menu bar.")
     }
 }
