@@ -3,6 +3,7 @@ import Foundation
 
 struct WeeklyHistory: Codable, Equatable {
     static let duration: TimeInterval = 7 * 86400
+    private static let resetTolerance: TimeInterval = 60
 
     struct Sample: Codable, Equatable {
         let date: Date
@@ -16,9 +17,16 @@ struct WeeklyHistory: Codable, Equatable {
         var resetsAt: Date
         var samples: [Sample]
 
+        var startsAt: Date { resetsAt.addingTimeInterval(-WeeklyHistory.duration) }
+
         var chartSamples: ArraySlice<Sample> {
-            let start = resetsAt.addingTimeInterval(-WeeklyHistory.duration)
-            return samples.drop(while: { $0.date < start })
+            let start = startsAt
+            let visible = samples.drop(while: { $0.date < start })
+            // Codex readings can arrive just before the start derived from its reset time.
+            guard provider == Provider.codex.name, visible.first?.date != start,
+                  let previous = samples[..<visible.startIndex].last,
+                  start.timeIntervalSince(previous.date) <= WeeklyHistory.resetTolerance else { return visible }
+            return samples[(visible.startIndex - 1)...]
         }
 
         func currentReset(for gauge: Gauge, at now: Date) -> Date? {
@@ -28,7 +36,7 @@ struct WeeklyHistory: Codable, Equatable {
         }
 
         fileprivate func matchesReset(_ reset: Date) -> Bool {
-            abs(resetsAt.timeIntervalSince(reset)) < 60
+            abs(resetsAt.timeIntervalSince(reset)) < WeeklyHistory.resetTolerance
         }
 
         fileprivate func accepts(reset: Date, used: Double) -> Bool {
@@ -62,7 +70,7 @@ struct WeeklyHistory: Codable, Equatable {
                 let index = series.firstIndex { $0.provider == provider.name && $0.id == gauge.id }
                 let knownReset = index.map { series[$0].resetsAt }
                 guard let reset = gauge.resetsAt ?? (gauge.percent > 0 ? knownReset : nil),
-                      reset > now, reset.timeIntervalSince(date) <= Self.duration + 60,
+                      reset > now, reset.timeIntervalSince(date) <= Self.duration + Self.resetTolerance,
                       (0...100).contains(gauge.percent) else { continue }
                 let sample = Sample(date: date, used: gauge.percent)
                 if series.isEmpty {

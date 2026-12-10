@@ -56,7 +56,7 @@ struct WeeklyHistoryChart: View {
                         }
                     }
                     if let color = stops.byDate.last?.color {
-                        PointMark(x: .value("Date", latest.date), y: .value(measure, kind.percent(used: latest.used)))
+                        PointMark(x: .value("Date", max(start, latest.date)), y: .value(measure, kind.percent(used: latest.used)))
                             .symbolSize(hasLine ? 16 : 20)
                             .foregroundStyle(color.opacity(hasLine ? 0.5 : 1))
                     }
@@ -187,7 +187,10 @@ extension WeeklyHistory.Series {
     /// Drop deviations of at most one percentage point before interpolating the display line.
     /// The original readings remain available for storage, the endpoint and accessibility.
     var trendSamples: [WeeklyHistory.Sample] {
-        let samples = chartSamples
+        var samples = chartSamples
+        if let first = samples.first, first.date < startsAt {
+            samples[samples.startIndex] = .init(date: startsAt, used: first.used)
+        }
         guard samples.count > 2 else { return Array(samples) }
         let first = samples.startIndex, last = samples.endIndex - 1
         var keep = Set([first, last])
