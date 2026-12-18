@@ -5,7 +5,7 @@ import AppKit
 /// NSTextAttachment로 붙인 이미지는 템플릿 처리가 되지 않아 다크/라이트 메뉴바에서
 /// 색이 어긋난다. 그래서 아이콘과 글자를 하나의 이미지에 검정으로 그린 뒤
 /// `isTemplate` 을 켜서 시스템이 알아서 색을 맞추게 한다.
-/// 단계 색을 입히면 시스템이 대신 칠해 주지 않는다. 그때만 템플릿을 끄고,
+/// 로고 색, 단계 색이나 새 소식 표시가 있으면 시스템이 대신 칠해 주지 않는다. 그때만 템플릿을 끄고,
 /// 나머지는 메뉴바 모양에 맞춘 글자색으로 직접 칠한다. 치수는 모두 설정에서 온다.
 ///
 /// 그 글자색은 그림을 만들 때가 아니라 그릴 때 고른다. 화면이 여럿이면 macOS 가 화면마다
@@ -13,11 +13,11 @@ import AppKit
 /// 모양이 바뀔 때마다 그림을 새로 끼우면 그 끼움이 또 다시 그리기를 불러 끝없이 돈다.
 enum StatusBarImage {
     /// `appearance` 를 주면 그 모양으로 고정해 그린다. 설정 창 미리보기처럼 메뉴바 밖에 놓을 때 쓴다.
-    static func make(_ parts: [MenuBarPart], appearance: NSAppearance? = nil) -> NSImage {
+    static func make(_ parts: [MenuBarPart], showsResetDot: Bool = false, appearance: NSAppearance? = nil) -> NSImage {
         let settings = Settings.shared
         let parts = parts.isEmpty ? [MenuBarPart(icon: nil, text: "–")] : parts
         let metrics = Metrics(settings)
-        let colored = parts.contains { $0.level != nil }
+        let colored = showsResetDot || parts.contains { $0.level != nil || $0.logoColor != nil }
         func attributes(_ color: NSColor) -> [NSAttributedString.Key: Any] {
             [.font: metrics.font, .foregroundColor: color]
         }
@@ -32,7 +32,9 @@ enum StatusBarImage {
             let text = (part.text as NSString).size(withAttributes: attributes(.black)).width
             return part.icon == nil ? text : metrics.iconWidth(part.clock) + metrics.iconTextGap + text
         }
-        let total = widths.reduce(0, +) + parts.dropFirst().map(seamWidth).reduce(0, +)
+        let contentWidth = widths.reduce(0, +) + parts.dropFirst().map(seamWidth).reduce(0, +)
+        let dotSize: CGFloat = 6
+        let total = contentWidth + (showsResetDot ? 4 + dotSize : 0)
         let height = metrics.height
 
         let image = NSImage(size: NSSize(width: max(1, ceil(total)), height: height), flipped: false) { _ in
@@ -56,13 +58,20 @@ enum StatusBarImage {
                 }
                 let color = ink(part)
                 if let icon = part.icon {
-                    drawIcon(icon, clock: part.clock, x: x, ink: color, metrics: metrics)
+                    let logo = tinted(icon, part.logoColor?.nsColor ?? color)
+                    drawIcon(logo, clock: part.clock, x: x, ringColor: color, metrics: metrics)
                     x += metrics.iconWidth(part.clock) + metrics.iconTextGap
                 }
                 let text = part.text as NSString
                 let size = text.size(withAttributes: attributes(color))
                 text.draw(at: NSPoint(x: x, y: (height - size.height) / 2), withAttributes: attributes(color))
                 x += size.width
+            }
+            // Keep the indicator separate from provider logos, clocks and usage colors.
+            if showsResetDot {
+                let rect = NSRect(x: ceil(total) - dotSize, y: (height - dotSize) / 2, width: dotSize, height: dotSize)
+                NSColor.systemBlue.setFill()
+                NSBezierPath(ovalIn: rect).fill()
             }
             return true
         }
@@ -122,8 +131,7 @@ enum StatusBarImage {
         return color
     }
 
-    private static func drawIcon(_ icon: NSImage, clock: LogoClock?, x: CGFloat, ink: NSColor, metrics m: Metrics) {
-        let icon = tinted(icon, ink)
+    private static func drawIcon(_ icon: NSImage, clock: LogoClock?, x: CGFloat, ringColor: NSColor, metrics m: Metrics) {
         let rect = NSRect(x: x, y: (m.height - m.iconSize) / 2, width: m.iconSize, height: m.iconSize)
         guard let clock else {
             icon.draw(in: rect)
@@ -149,12 +157,12 @@ enum StatusBarImage {
             let track = NSBezierPath(ovalIn: NSRect(x: center.x - radius, y: center.y - radius,
                                                     width: radius * 2, height: radius * 2))
             track.lineWidth = m.ringLineWidth
-            ink.withAlphaComponent(ink.alphaComponent * m.dimAlpha).setStroke()
+            ringColor.withAlphaComponent(ringColor.alphaComponent * m.dimAlpha).setStroke()
             track.stroke()
             if let hand = arc(around: center, radius: radius, from: lit.from, to: lit.to, wedge: false) {
                 hand.lineWidth = m.ringLineWidth
                 hand.lineCapStyle = .round
-                ink.setStroke()
+                ringColor.setStroke()
                 hand.stroke()
             }
             icon.draw(in: NSRect(x: center.x - m.ringIconSize / 2, y: center.y - m.ringIconSize / 2,

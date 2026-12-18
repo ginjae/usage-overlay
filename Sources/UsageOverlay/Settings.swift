@@ -41,6 +41,7 @@ final class Settings: ObservableObject {
     @Pref("menuBar.percentSign", .menuBar) var menuBarPercentSign = true
     @Pref("menuBar.separator", .menuBar) var menuBarSeparator = WindowSeparator.dot
     @Pref("menuBarIcon", .menuBar) var menuBarIcon = true
+    @Pref("menuBar.claude.useLogoColor", .menuBar) var menuBarUseClaudeLogoColor = true
     /// 남은 시간을 붙일지, 붙인다면 글자로 셀지 로고에 시계로 그릴지. 예) `5h 39% · 2h 10m`
     @Pref("menuBarReset", .menuBar) var menuBarReset = MenuBarReset.logoClock
     /// 카운트다운을 몇 단위까지 쓸지. 1 이면 `2h`, 2 면 `2h 10m`.
@@ -131,6 +132,12 @@ final class Settings: ObservableObject {
 
     var enabledProviders: [Provider] { providerOrder.providers.filter { self[keyPath: $0.enabled] } }
     var showsCodexResetStatus: Bool { codexEnabled && detailsCodexResets }
+    var showsMenuBarLogos: Bool { menuBarIcon || menuBarReset.face != nil }
+
+    var menuBarClaudeLogoColor: RGBA? {
+        guard menuBarUseClaudeLogoColor, case .custom(let color) = claudeAccent else { return nil }
+        return color
+    }
 
     /// 어느 화면에도 안 띄우는 공급자는 CLI 를 돌릴 이유가 없다.
     /// 갱신마다 프로세스 하나와 몇 초를 아끼고, 안 쓰는 CLI 의 오류도 따라 사라진다.

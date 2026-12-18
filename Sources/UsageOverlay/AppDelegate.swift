@@ -21,6 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                  resetOverlayPosition: { [weak self] in self?.resetOverlayPosition() }))
     /// 내용이 달라졌을 때만 메뉴바 이미지와 툴팁을 교체한다.
     private var renderedParts: [MenuBarPart] = []
+    private var renderedResetDot = false
     private var renderedTooltip: String?
     /// 바뀐 설정이 CLI 조회나 업데이트 검사에 닿을 때만 그쪽을 깨운다.
     private var configuration = UsageStore.Configuration.preferences
@@ -42,6 +43,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // 남은 시간을 메뉴바에 띄운 경우 값이 그대로여도 카운트다운은 흘러야 한다.
         store.$snapshot.map { _ in () }
             .merge(with: store.$now.map { _ in () })
+            .merge(with: store.codexResets.$notice.removeDuplicates().map { _ in () })
             .receive(on: RunLoop.main)
             .sink { [weak self] in self?.updateStatusItem() }
             .store(in: &cancellables)
@@ -104,11 +106,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func updateStatusItem(force: Bool = false) {
         guard let button = statusItem.button else { return }
         let parts = MenuBarText.parts(for: store.snapshot, now: store.now)
-        if force || parts != renderedParts {
+        let showsResetDot = settings.showsCodexResetStatus && store.codexResets.notice == .unread
+        let notice = showsResetDot ? "New Codex reset announcement" : nil
+        if force || parts != renderedParts || showsResetDot != renderedResetDot {
             renderedParts = parts
-            button.image = StatusBarImage.make(parts)
+            renderedResetDot = showsResetDot
+            button.image = StatusBarImage.make(parts, showsResetDot: showsResetDot)
+            button.setAccessibilityHelp(notice)
         }
-        let tooltip = settings.menuBarTooltip ? MenuBarText.tooltip(for: store.snapshot, now: store.now) : nil
+        let tooltip = settings.menuBarTooltip
+            ? MenuBarText.tooltip(for: store.snapshot, now: store.now, notice: notice) : nil
         if tooltip != renderedTooltip {
             renderedTooltip = tooltip
             button.toolTip = tooltip
@@ -148,8 +155,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// 첫 레이아웃이나 새로고침 직후 바로 열어도 현재 내용 크기로 시작한다.
     func menuWillOpen(_ menu: NSMenu) {
+        store.codexResets.setDetailsMenuOpen(true)
         details.sizeToFit()
         showOverlayItem.state = settings.overlayVisible ? .on : .off
+    }
+
+    func menuDidClose(_ menu: NSMenu) {
+        store.codexResets.setDetailsMenuOpen(false)
     }
 
     /// 설정 창을 띄우는 동안 보이는 메뉴. 평소엔 메뉴바 앱이라 안 보이지만,

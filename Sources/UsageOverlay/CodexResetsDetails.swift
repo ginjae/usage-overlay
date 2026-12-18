@@ -27,7 +27,7 @@ struct CodexResetsDetails: View {
                 if let scheduled = status.scheduledReset {
                     summary("Scheduled", value: scheduled.resetType == "banked" ? "Banked reset" : "Usage reset",
                           detail: scheduled.scheduledFor.map(date) ?? "Time TBD",
-                          text: scheduled.text, source: scheduled.source)
+                          text: scheduled.text, source: scheduled.source, isNew: feed.notice == .highlighted)
                 }
                 if let watch = status.activeWatch {
                     let expired = watch.expiresAt <= now
@@ -47,7 +47,7 @@ struct CodexResetsDetails: View {
     }
 
     private func summary(_ label: String, value: String, detail: String,
-                         text: String, source: CodexResetStatus.Source) -> some View {
+                         text: String, source: CodexResetStatus.Source, isNew: Bool = false) -> some View {
         HStack(alignment: .top, spacing: 10) {
             Text(label)
                 .font(.caption)
@@ -55,7 +55,16 @@ struct CodexResetsDetails: View {
                 .frame(width: 62, alignment: .leading)
                 .padding(.top, 2)
             VStack(alignment: .leading, spacing: 2) {
-                Text(value).font(.callout.weight(.medium))
+                HStack(spacing: 6) {
+                    Text(value).font(.callout.weight(.medium))
+                    if isNew {
+                        Text("New")
+                            .font(.caption2.weight(.semibold))
+                            .padding(.horizontal, 5).padding(.vertical, 1)
+                            .background(Color.blue.opacity(0.18), in: Capsule())
+                            .fixedSize()
+                    }
+                }
                 if let link = source.link {
                     sourceLink(detail, to: link)
                 } else {
@@ -63,6 +72,13 @@ struct CodexResetsDetails: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .background {
+            if isNew {
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(Color.blue.opacity(0.10))
+                    .padding(.horizontal, -6).padding(.vertical, -3)
+            }
         }
         .help(text)
     }

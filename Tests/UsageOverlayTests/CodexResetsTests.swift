@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import SwiftUI
 import XCTest
 @testable import UsageOverlay
 
@@ -53,6 +54,115 @@ final class CodexResetsTests: XCTestCase {
         XCTAssertFalse(feed.isRefreshing)
         XCTAssertNil(feed.status)
         XCTAssertNil(feed.lastChecked)
+    }
+
+    private func isolatedDefaults() throws -> UserDefaults {
+        let name = "CodexResetsTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        addTeardownBlock { defaults.removePersistentDomain(forName: name) }
+        return defaults
+    }
+
+    func testAnnouncementStaysUnreadUntilTheFirstMenuOpeningAndSurvivesRestart() throws {
+        let defaults = try isolatedDefaults()
+        var data = payload(announcements: true)
+        ResetAPIStub.handler = { _ in (200, [:], data) }
+        let feed = CodexResetsStore(session: session, defaults: defaults)
+        feed.setEnabled(true)
+        refresh(feed)
+        XCTAssertEqual(feed.notice, .unread)
+        // The settings preview and a launch before the user opens the menu must not consume the dot.
+        let preview = NSHostingView(rootView: CodexResetsDetails(feed: feed, now: Date()))
+        _ = preview.fittingSize
+        XCTAssertEqual(feed.notice, .unread)
+        feed.setEnabled(false)
+        XCTAssertEqual(feed.notice, .none)
+        let reopened = CodexResetsStore(session: session, defaults: defaults)
+        reopened.setEnabled(true)
+        refresh(reopened)
+        XCTAssertEqual(reopened.notice, .unread)
+        reopened.setDetailsMenuOpen(true)
+        XCTAssertEqual(reopened.notice, .highlighted)
+        refresh(reopened)
+        XCTAssertEqual(reopened.notice, .highlighted)
+        reopened.setDetailsMenuOpen(false)
+        XCTAssertEqual(reopened.notice, .none)
+        reopened.setDetailsMenuOpen(true)
+        XCTAssertEqual(reopened.notice, .none)
+        reopened.setDetailsMenuOpen(false)
+
+        // A time correction to an existing announcement is not a new announcement.
+        data = Data(String(decoding: data, as: UTF8.self)
+            .replacingOccurrences(of: "2026-11-12T22:00:00.000Z", with: "2026-11-12T23:00:00.000Z").utf8)
+        let relaunched = CodexResetsStore(session: session, defaults: defaults)
+        relaunched.setEnabled(true)
+        refresh(relaunched)
+        XCTAssertEqual(relaunched.notice, .none)
+        data = payload(announcements: true, scheduledID: "scheduled-2")
+        refresh(relaunched)
+        XCTAssertEqual(relaunched.notice, .unread)
+        relaunched.setDetailsMenuOpen(true)
+        XCTAssertEqual(relaunched.notice, .highlighted)
+        relaunched.setDetailsMenuOpen(false)
+        data = payload(announcements: true)
+        refresh(relaunched)
+        XCTAssertEqual(relaunched.notice, .none)
+    }
+
+    func testWithdrawalClearsUnreadDotWithoutMarkingAnnouncementRead() throws {
+        var data = payload(announcements: true)
+        ResetAPIStub.handler = { _ in (200, [:], data) }
+        let feed = CodexResetsStore(session: session, defaults: try isolatedDefaults())
+        feed.setEnabled(true)
+        refresh(feed)
+        XCTAssertEqual(feed.notice, .unread)
+        data = payload()
+        refresh(feed)
+        XCTAssertEqual(feed.notice, .none)
+        data = payload(announcements: true)
+        refresh(feed)
+        XCTAssertEqual(feed.notice, .unread)
+    }
+
+    func testAnnouncementArrivingInOpenMenuIsHighlightedOnceEvenAfterAnError() throws {
+        let feed = CodexResetsStore(session: session, defaults: try isolatedDefaults())
+        var data = payload(announcements: true, scheduledID: nil)
+        var code = 200
+        ResetAPIStub.handler = { _ in (code, [:], data) }
+        feed.setEnabled(true)
+        refresh(feed)
+        XCTAssertNotNil(feed.status?.activeWatch)
+        XCTAssertEqual(feed.notice, .none)
+        feed.setDetailsMenuOpen(true)
+        data = payload(announcements: true)
+        refresh(feed)
+        XCTAssertEqual(feed.notice, .highlighted)
+        code = 304
+        refresh(feed)
+        XCTAssertEqual(feed.notice, .highlighted)
+        code = 503
+        refresh(feed)
+        XCTAssertEqual(feed.notice, .none)
+        feed.setDetailsMenuOpen(false)
+        code = 200
+        refresh(feed)
+        XCTAssertEqual(feed.notice, .none)
+        feed.setEnabled(false)
+        feed.setEnabled(true)
+        refresh(feed)
+        XCTAssertEqual(feed.notice, .none)
+    }
+
+    func testResetDotWorksWithMonochromeTextAndNoLogos() {
+        let parts = [MenuBarPart(icon: nil, text: "Usage")]
+        let plain = StatusBarImage.make(parts)
+        let unread = StatusBarImage.make(parts, showsResetDot: true)
+        XCTAssertTrue(plain.isTemplate)
+        XCTAssertFalse(unread.isTemplate)
+        XCTAssertEqual(plain.size.height, unread.size.height)
+        XCTAssertGreaterThan(unread.size.width, plain.size.width)
+        let notice = "New Codex reset announcement"
+        XCTAssertEqual(MenuBarText.tooltip(for: Snapshot(), now: Date(), notice: notice), notice)
     }
 
     func testConditionalRefreshKeepsStatusAndDisablingClearsIt() {
@@ -178,13 +288,13 @@ final class CodexResetsTests: XCTestCase {
         XCTAssertFalse(feed.isRefreshing)
     }
 
-    private func payload(announcements: Bool = false) -> Data {
+    private func payload(announcements: Bool = false, scheduledID: String? = "scheduled-1") -> Data {
         let source = #"{"type":"x_post","author":"thsottiaux","url":"https://x.com/thsottiaux/status/123"}"#
-        let scheduled = announcements ? """
-        {"id":"scheduled-1","status":"scheduled","reset_type":"regular",
+        let scheduled = (announcements ? scheduledID : nil).map { id in """
+        {"id":"\(id)","status":"scheduled","reset_type":"regular",
          "announced_at":"2026-11-12T20:00:00Z","scheduled_for":"2026-11-12T22:00:00.000Z",
          "text":"A reset is scheduled for later today.","source":\(source)}
-        """ : "null"
+        """ } ?? "null"
         let watch = announcements ? """
         {"level":"strong","reset_chance_percent":80,"forecast_window":"next 24 hours",
          "observed_at":"2026-11-12T20:00:00Z","expires_at":"2026-11-13T20:00:00Z",

@@ -124,6 +124,48 @@ final class WindowSelectionTests: XCTestCase {
         XCTAssertEqual(MenuBarText.parts(for: snapshot, now: now).map(\.text), ["–"])
     }
 
+    func testClaudeLogoColorFollowsTheExistingTintWithoutChangingPercentagesOrOtherLogos() throws {
+        let defaults = Prefs.defaults
+        let previous = defaults.volatileDomain(forName: "NSArgumentDomain")
+        defer { defaults.setVolatileDomain(previous, forName: "NSArgumentDomain") }
+        let now = Date()
+        let snapshot = Snapshot.sample(now: now)
+        var options: [String: Any] = [
+            "providers.claude": true, "providers.codex": true, "providerOrder": "codexFirst",
+            "menuBarClaude": true, "menuBarCodex": true, "menuBarIcon": true,
+            "menuBar.claude.window": "all", "menuBar.codex.window": "all", "menuBarReset": "off",
+            "menuBar.color": "monochrome", "menuBar.claude.useLogoColor": false, "colors.claude": "#DA7247FF",
+        ]
+        func parts(_ data: Snapshot) -> [MenuBarPart] {
+            defaults.setVolatileDomain(options, forName: "NSArgumentDomain")
+            return MenuBarText.parts(for: data, now: now)
+        }
+        let plain = parts(snapshot)
+        XCTAssertTrue(StatusBarImage.make(plain).isTemplate)
+        options["menuBar.claude.useLogoColor"] = true
+        let colored = parts(snapshot)
+        let orange = try XCTUnwrap(RGBA(stored: "#DA7247FF"))
+        XCTAssertEqual(colored.map(\.logoColor), [nil, nil, orange, nil])
+        XCTAssertEqual(colored.map(\.text), plain.map(\.text))
+        XCTAssertNotEqual(plain, colored)
+        XCTAssertFalse(StatusBarImage.make(colored).isTemplate)
+        XCTAssertEqual(StatusBarImage.make(colored).size, StatusBarImage.make(plain).size)
+        XCTAssertEqual(parts(Snapshot()).map(\.logoColor), [nil, orange])
+
+        options["menuBarIcon"] = false
+        XCTAssertTrue(StatusBarImage.make(parts(snapshot)).isTemplate)
+        options["menuBar.color"] = "always"
+        for clock in ["logoClock", "ringClock"] {
+            options["menuBarReset"] = clock
+            let logo = try XCTUnwrap(parts(snapshot).first { $0.icon === Icons.claude })
+            XCTAssertNotNil(logo.clock)
+            XCTAssertEqual(logo.logoColor, orange)
+            XCTAssertNotNil(logo.level)
+        }
+        options["colors.claude"] = ""
+        XCTAssertTrue(parts(snapshot).allSatisfy { $0.logoColor == nil })
+    }
+
     func testSameLabelsHaveDistinctFormIdentitiesAcrossProvidersAndPanes() {
         // Grouped Forms flatten nested ForEach rows. Reused IDs can bind Codex switches to Claude.
         let preferences = Provider.allCases.flatMap { [$0.menuBarWindow, $0.detailsWindow, $0.overlayWindow] }
@@ -139,7 +181,7 @@ final class WindowSelectionTests: XCTestCase {
         defer { defaults.setVolatileDomain(previous, forName: "NSArgumentDomain") }
         // Invalid values exercise the default path without reading or removing installed preferences.
         let keys = ["menuBar.claude.window", "menuBar.codex.window", "menuBarLabel", "menuBarReset",
-                    "overlayVisible", "overlay.claude.window", "overlay.codex.window",
+                    "menuBar.claude.useLogoColor", "colors.claude", "overlayVisible", "overlay.claude.window", "overlay.codex.window",
                     "details.claude.window", "details.codex.window"]
         defaults.setVolatileDomain(Dictionary(uniqueKeysWithValues: keys.map { ($0, ["invalid": true]) }),
                                   forName: "NSArgumentDomain")
@@ -148,6 +190,8 @@ final class WindowSelectionTests: XCTestCase {
         XCTAssertEqual(settings.menuBarCodexWindow, .all)
         XCTAssertEqual(settings.menuBarLabel, .off)
         XCTAssertEqual(settings.menuBarReset, .logoClock)
+        XCTAssertTrue(settings.menuBarUseClaudeLogoColor)
+        XCTAssertEqual(settings.menuBarClaudeLogoColor, RGBA(red: 0.85, green: 0.45, blue: 0.28))
         XCTAssertFalse(settings.overlayVisible)
         XCTAssertEqual(settings.overlayClaudeWindow, .selected(["5-hour", "Weekly"]))
         XCTAssertEqual(settings.overlayCodexWindow, .selected(["5-hour", "Weekly"]))

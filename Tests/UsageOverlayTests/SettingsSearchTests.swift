@@ -19,6 +19,7 @@ final class SettingsSearchTests: XCTestCase {
         XCTAssertEqual(panes(matching: "weekly history"), [.details])
         XCTAssertEqual(panes(matching: "liquid glass"), [.overlay])
         XCTAssertEqual(panes(matching: "codex reset status"), [.details])
+        XCTAssertEqual(panes(matching: "Claude logo color"), [.menuBar])
     }
 
     func testEveryWordMustMatchTheSamePane() {

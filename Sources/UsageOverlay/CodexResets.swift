@@ -20,6 +20,7 @@ struct CodexResetStatus: Decodable, Equatable {
     }
 
     struct ScheduledReset: Decodable, Equatable {
+        let id: String?
         let resetType: String
         let announcedAt: Date
         let scheduledFor: Date?
@@ -76,29 +77,68 @@ final class CodexResetsStore: ObservableObject {
     static let website = URL(string: "https://codex-resets.com")!
     static let endpoint = URL(string: "https://codex-resets.com/api/v1/status")!
 
-    @Published private(set) var status: CodexResetStatus?
+    enum Notice { case none, unread, highlighted }
+
+    @Published private(set) var status: CodexResetStatus? {
+        didSet { updateNotice() }
+    }
+    @Published private(set) var notice = Notice.none
     @Published private(set) var isRefreshing = false
     @Published private(set) var error: String?
     @Published private(set) var lastChecked: Date?
 
     private let session: URLSession
     private let currentDate: () -> Date
+    private let defaults: UserDefaults
+    private static let seenKey = "codexResets.seenAnnouncements"
+    // nil while the real menu is closed. Settings also hosts a DetailsView.
+    private var highlightedInMenu: Set<String>?
     private var enabled = false
     private var task: URLSessionDataTask?
     private var requestID: UUID?
     private var etag: String?
     private var retryAfter: Date?
 
-    init(session: URLSession? = nil, currentDate: @escaping () -> Date = Date.init) {
+    init(session: URLSession? = nil, currentDate: @escaping () -> Date = Date.init,
+         defaults: UserDefaults = Prefs.defaults) {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpShouldSetCookies = false
         configuration.timeoutIntervalForRequest = 20
         configuration.timeoutIntervalForResource = 30
         self.session = session ?? URLSession(configuration: configuration)
         self.currentDate = currentDate
+        self.defaults = defaults
     }
 
     deinit { task?.cancel() }
+
+    func setDetailsMenuOpen(_ open: Bool) {
+        guard open != (highlightedInMenu != nil) else { return }
+        highlightedInMenu = open ? [] : nil
+        updateNotice()
+    }
+
+    private func updateNotice() {
+        guard let id = status?.scheduledReset?.id, !id.isEmpty else {
+            if notice != .none { notice = .none }
+            return
+        }
+        // Refreshing the same announcement must not interrupt its first presentation.
+        if highlightedInMenu?.contains(id) == true {
+            notice = .highlighted
+            return
+        }
+        let seen = defaults.stringArray(forKey: Self.seenKey) ?? []
+        if seen.contains(id) {
+            notice = .none
+        } else if highlightedInMenu == nil {
+            notice = .unread
+        } else {
+            highlightedInMenu?.insert(id)
+            defaults.set(seen + [id], forKey: Self.seenKey)
+            notice = .highlighted
+        }
+    }
 
     func setEnabled(_ enabled: Bool) {
         guard self.enabled != enabled else { return }

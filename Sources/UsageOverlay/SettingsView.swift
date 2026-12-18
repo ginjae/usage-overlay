@@ -173,7 +173,7 @@ struct SettingsView: View {
             case .updates:
                 return "software update version installed release notes check now automatically download install"
             case .menuBar:
-                return "preview providers windows selected text show percent left used window label percent sign between windows separator reset time countdown logo clock ring lit unlit logo size font weight fixed-width digits color spacing hover tooltip"
+                return "preview providers windows selected text show percent left used window label percent sign between windows separator reset time countdown logo clock ring lit unlit use claude logo color size font weight fixed-width digits color spacing hover tooltip"
             case .details:
                 return "menu preview providers windows selected percent left used plan bar weekly history chart graph available banked resets earliest expiration expiry time to reset reset time pace last updated width experimental codex reset status announcements scheduled watch forecasts"
             case .overlay:

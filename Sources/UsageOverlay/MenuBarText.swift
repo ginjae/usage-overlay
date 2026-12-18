@@ -20,6 +20,8 @@ struct MenuBarPart {
     var clock: LogoClock?
     /// 단계 색을 입힐 때만 있다. 없으면 메뉴바 글자색을 따른다.
     var level: Level?
+    /// 로고에만 입힐 색. 숫자와 시계 고리는 단계 색을 유지한다.
+    var logoColor: RGBA?
 }
 
 /// 이미지를 다시 합성할지 판단하려고 비교한다.
@@ -27,6 +29,7 @@ struct MenuBarPart {
 extension MenuBarPart: Equatable {
     static func == (a: MenuBarPart, b: MenuBarPart) -> Bool {
         a.icon === b.icon && a.text == b.text && a.seam == b.seam && a.clock == b.clock && a.level == b.level
+            && a.logoColor == b.logoColor
     }
 }
 
@@ -62,10 +65,11 @@ enum MenuBarText {
     }
 
     /// 메뉴바에 다 못 담는 값을 마우스를 올렸을 때 전부 보여 준다. 여기서는 메뉴바 설정과 무관하게 항상 전체를.
-    static func tooltip(for snapshot: Snapshot, now: Date) -> String? {
-        let blocks = settings.enabledProviders.compactMap { $0.usage(in: snapshot) }.map { usage in
+    static func tooltip(for snapshot: Snapshot, now: Date, notice: String? = nil) -> String? {
+        var blocks = settings.enabledProviders.compactMap { $0.usage(in: snapshot) }.map { usage in
             ([header(usage, now: now)] + rows(usage, now: now)).joined(separator: "\n")
         }
+        if let notice { blocks.insert(notice, at: 0) }
         return blocks.isEmpty ? nil : blocks.joined(separator: "\n")
     }
 
@@ -73,9 +77,10 @@ enum MenuBarText {
         let selection = settings[keyPath: provider.menuBarWindow]
         if case .selected(let labels) = selection, labels.isEmpty { return [] }
         let face = settings.menuBarReset.face
-        let badge: NSImage? = settings.menuBarIcon || face != nil ? provider.icon : nil
+        let badge = settings.showsMenuBarLogos ? provider.icon : nil
+        let logoColor = provider == .claude && badge != nil ? settings.menuBarClaudeLogoColor : nil
         let gauges = selection.pick(from: usage?.gauges ?? [])
-        guard !gauges.isEmpty else { return [MenuBarPart(icon: badge, text: "–")] }
+        guard !gauges.isEmpty else { return [MenuBarPart(icon: badge, text: "–", logoColor: logoColor)] }
         // 리셋 시각을 글자로 붙이면 조각 안이 이미 "39% · 2h 10m" 이라 가운뎃점을 또 찍지 않는다.
         let joint: MenuBarSeam = settings.menuBarReset == .countdown && settings.menuBarSeparator == .dot
             ? .plain : .window
@@ -88,7 +93,8 @@ enum MenuBarText {
                         text: text(for: gauge, now: now),
                         seam: index == 0 ? .provider : joint,
                         clock: index == 0 ? providerClock : nil,
-                        level: level(of: gauge))
+                        level: level(of: gauge),
+                        logoColor: index == 0 ? logoColor : nil)
         }
     }
 

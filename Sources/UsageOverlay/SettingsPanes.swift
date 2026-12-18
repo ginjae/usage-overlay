@@ -377,10 +377,15 @@ struct MenuBarPane: View {
 
             Section("Logo") {
                 Toggle("Provider logo", isOn: Binding(
-                    get: { settings.menuBarIcon || settings.menuBarReset.face != nil },
+                    get: { settings.showsMenuBarLogos },
                     set: { settings.menuBarIcon = $0 }))
                     .disabled(settings.menuBarReset.face != nil)
                     .settingsCaption(settings.menuBarReset.face == nil ? nil : "The clock is drawn on the logo, so the logo stays while a clock is chosen.")
+                Toggle("Use Claude logo color", isOn: $settings.menuBarUseClaudeLogoColor)
+                    .disabled(!settings.showsMenuBarLogos || !settings.claudeEnabled || !settings.menuBarClaude)
+                    .settingsCaption(settings.claudeAccent == .text
+                        ? "Claude currently uses the text color. Choose a color in Colors → Provider logos."
+                        : "Use the Claude color from Colors → Provider logos. Percentages keep their menu bar colors.")
                 SliderRow(title: "Logo size", value: $settings.menuBarIconSize, range: 9...18, step: 0.5)
             }
 
@@ -493,7 +498,7 @@ struct DetailsPane: View {
 
             Section("Experimental") {
                 Toggle("Codex reset status", isOn: $settings.detailsCodexResets)
-                    .settingsCaption("Show the latest reset, scheduled announcements, and AI forecasts from Codex Resets. Refreshes with your usage.")
+                    .settingsCaption("Show the latest reset, scheduled announcements, and AI forecasts from Codex Resets. A blue dot in the menu bar marks a new scheduled reset.")
                 Link("About Codex Resets", destination: CodexResetsStore.website)
             }
 
@@ -640,6 +645,6 @@ private struct TintRow: View {
                     .labelsHidden()
             }
         }
-        .settingsCaption("Sets the \(title) logo color in the overlay, details, and settings. The menu bar logo matches the menu bar.")
+        .settingsCaption("Sets the \(title) logo color in the overlay, details, and settings.")
     }
 }

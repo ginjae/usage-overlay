@@ -59,6 +59,8 @@ It refreshes every 5 minutes (**Settings → General**) and pauses while the Mac
 
 By default the menu bar shows every window for each provider. In **Settings → Menu Bar** you can check individual windows or choose **Tightest** to show the window with the least left. You can also add labels such as `5h 39%` or switch to **Percent Used**.
 
+The Claude logo in the menu bar matches its color in Details and the overlay by default. Change the default orange in **Settings → Colors → Provider logos**, or turn off **Settings → Menu Bar → Logo → Use Claude logo color** to match the percentage color. Percentages and the reset ring keep their menu bar colors.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/details-dark.png">
   <img src="docs/details.png" width="320" alt="The Details settings preview, showing plan names, 5-hour and weekly usage bars, and reset times for Claude and Codex.">
@@ -97,6 +99,8 @@ In **Menu Bar**, **Details**, and **Overlay**, select the windows you want under
 **Settings → Details → Codex banked resets** shows how many resets you have. With two or more, **Earliest expiry** shows which date comes first. If Codex supplies only some dates, the row shows the earliest known expiry. Hover over the date for the exact local time. [Codex banked resets](https://help.openai.com/en/articles/20001498-how-resets-work-in-codex)
 
 **Codex reset status** shows the latest reset, scheduled announcements, and AI forecasts from [Codex Resets](https://codex-resets.com) in compact rows in the details menu. This experimental feature is on by default; you can turn it off in **Settings → Details → Experimental**. It reads the site's [public status API](https://codex-resets.com/api/docs) with each usage refresh and **Refresh Now**. Click the ↗ line in a row to open the original post, or hover the row to read its text. Forecasts come from this community service and are not confirmed resets; a scheduled time passing does not mean your account has been reset.
+
+A blue dot in the menu bar marks a new **Scheduled** announcement. Open the details menu to see the row highlighted with **New**. If an announcement arrives while the menu is open, the row highlights immediately. The highlight lasts until you close the menu. Usage Overlay remembers which announcements you've seen on this Mac. AI forecasts and completed resets don't trigger the dot.
 
 ### Updates
 
