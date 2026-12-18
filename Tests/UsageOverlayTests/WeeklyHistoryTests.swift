@@ -145,6 +145,26 @@ final class WeeklyHistoryTests: XCTestCase {
         XCTAssertEqual(series.samples.map(\.date), [early, later])
     }
 
+    func testDelayedFirstZeroExtendsOnlyTheTrendToTheWeekStart() {
+        let boundary = WeeklyHistory.Sample(date: start, used: 0)
+        let first = WeeklyHistory.Sample(date: start.addingTimeInterval(3.5 * 3600), used: 0)
+        let later = WeeklyHistory.Sample(date: first.date.addingTimeInterval(300), used: 1)
+        for provider in ["Codex", "Claude"] {
+            var series = WeeklyHistory.Series(provider: provider, id: "weekly", label: "Weekly",
+                                              resetsAt: start.addingTimeInterval(week), samples: [first])
+            XCTAssertEqual(series.trendSamples, [boundary, first])
+            series.samples.append(later)
+            XCTAssertEqual(series.trendSamples, [boundary, first, later])
+            XCTAssertEqual(Array(series.chartSamples), [first, later])
+            XCTAssertEqual(series.samples, [first, later])
+
+            series.samples = [later]
+            XCTAssertEqual(series.trendSamples, [later])
+            series.samples = [boundary, later]
+            XCTAssertEqual(series.trendSamples, [boundary, later])
+        }
+    }
+
     func testCodexChartKeepsRealGapsAndDoesNotDuplicateTheWeekStart() {
         let later = WeeklyHistory.Sample(date: start.addingTimeInterval(300), used: 2)
         let older = WeeklyHistory.Sample(date: start.addingTimeInterval(-61), used: 50)

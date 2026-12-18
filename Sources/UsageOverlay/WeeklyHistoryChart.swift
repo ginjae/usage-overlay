@@ -184,9 +184,19 @@ struct WeeklyHistoryChart: View {
 }
 
 extension WeeklyHistory.Series {
-    /// Drop deviations of at most one percentage point before interpolating the display line.
     /// The original readings remain available for storage, the endpoint and accessibility.
     var trendSamples: [WeeklyHistory.Sample] {
+        var trend = simplifiedReadings
+        // A week can start while the Mac sleeps. If the first reading is still unused,
+        // extend it after simplification so the line stays flat until that reading.
+        if let first = samples.first, first.date > startsAt, first.used == 0 {
+            trend.insert(.init(date: startsAt, used: 0), at: 0)
+        }
+        return trend
+    }
+
+    /// Drop deviations of at most one percentage point before interpolating the display line.
+    private var simplifiedReadings: [WeeklyHistory.Sample] {
         var samples = chartSamples
         if let first = samples.first, first.date < startsAt {
             samples[samples.startIndex] = .init(date: startsAt, used: first.used)
