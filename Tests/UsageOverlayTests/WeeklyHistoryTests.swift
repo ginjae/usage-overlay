@@ -126,7 +126,7 @@ final class WeeklyHistoryTests: XCTestCase {
         history.record(Snapshot(claude: usage(12, at: later, reset: revisedReset)), now: later)
         let series = try XCTUnwrap(history.series.first)
         XCTAssertEqual(series.samples.map(\.used), [2, 3, 5, 12])
-        XCTAssertEqual(series.trendSamples.map(\.used), [3, 5, 12])
+        XCTAssertEqual(series.trendSamples.map(\.used), [0, 3, 5, 12])
     }
 
     func testCodexReadingJustBeforeWeekStartRendersAtTheBoundary() throws {
@@ -145,7 +145,7 @@ final class WeeklyHistoryTests: XCTestCase {
         XCTAssertEqual(series.samples.map(\.date), [early, later])
     }
 
-    func testDelayedFirstZeroExtendsOnlyTheTrendToTheWeekStart() {
+    func testDelayedFirstReadingExtendsOnlyTheTrendToTheWeekStart() {
         let boundary = WeeklyHistory.Sample(date: start, used: 0)
         let first = WeeklyHistory.Sample(date: start.addingTimeInterval(3.5 * 3600), used: 0)
         let later = WeeklyHistory.Sample(date: first.date.addingTimeInterval(300), used: 1)
@@ -159,20 +159,24 @@ final class WeeklyHistoryTests: XCTestCase {
             XCTAssertEqual(series.samples, [first, later])
 
             series.samples = [later]
-            XCTAssertEqual(series.trendSamples, [later])
+            XCTAssertEqual(series.trendSamples, [boundary, later])
+            let latest = WeeklyHistory.Sample(date: later.date.addingTimeInterval(3600), used: 2)
+            series.samples.append(latest)
+            XCTAssertEqual(series.trendSamples, [boundary, later, latest])
+            XCTAssertEqual(series.samples, [later, latest])
             series.samples = [boundary, later]
             XCTAssertEqual(series.trendSamples, [boundary, later])
         }
     }
 
-    func testCodexChartKeepsRealGapsAndDoesNotDuplicateTheWeekStart() {
+    func testCodexChartIgnoresOldReadingsAndDoesNotDuplicateTheWeekStart() {
         let later = WeeklyHistory.Sample(date: start.addingTimeInterval(300), used: 2)
         let older = WeeklyHistory.Sample(date: start.addingTimeInterval(-61), used: 50)
         let nearStart = WeeklyHistory.Sample(date: start.addingTimeInterval(-30), used: 0)
         let exact = WeeklyHistory.Sample(date: start, used: 1)
         var series = WeeklyHistory.Series(provider: "Codex", id: "weekly", label: "Weekly",
                                          resetsAt: start.addingTimeInterval(week), samples: [older, later])
-        XCTAssertEqual(series.trendSamples, [later])
+        XCTAssertEqual(series.trendSamples, [.init(date: start, used: 0), later])
         series.samples = [nearStart, exact, later]
         XCTAssertEqual(series.trendSamples, [exact, later])
     }

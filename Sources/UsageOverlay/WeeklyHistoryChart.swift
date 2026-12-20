@@ -187,9 +187,8 @@ extension WeeklyHistory.Series {
     /// The original readings remain available for storage, the endpoint and accessibility.
     var trendSamples: [WeeklyHistory.Sample] {
         var trend = simplifiedReadings
-        // A week can start while the Mac sleeps. If the first reading is still unused,
-        // extend it after simplification so the line stays flat until that reading.
-        if let first = samples.first, first.date > startsAt, first.used == 0 {
+        // Anchor the displayed week at reset after simplification to keep the first reading.
+        if let first = trend.first, first.date > startsAt {
             trend.insert(.init(date: startsAt, used: 0), at: 0)
         }
         return trend
