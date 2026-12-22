@@ -22,11 +22,17 @@ struct WeeklyHistoryChart: View {
                     let trend = series.trendSamples
                     let stops = historyColorStops(trend)
                     let hasLine = trend.count > 1
-                    // Keep the unobserved interval out of the measured curve and its fill.
+                    // Draw the extension separately so it cannot change the measured curve.
                     if let first = trend.first, first.date > start, let color = stops.byDate.first?.color {
+                        let level = kind.percent(used: first.used)
+                        RectangleMark(xStart: .value("Date", start), xEnd: .value("Date", first.date),
+                                      yStart: .value(measure, 0.0), yEnd: .value(measure, level))
+                            .foregroundStyle(LinearGradient(colors: [color.opacity(0.32), color.opacity(0.04)],
+                                                            startPoint: .top, endPoint: .bottom))
+                            .accessibilityHidden(true)
                         RuleMark(xStart: .value("Date", start), xEnd: .value("Date", first.date),
-                                 y: .value(measure, kind.percent(used: first.used)))
-                            .lineStyle(StrokeStyle(lineWidth: 1.7, dash: [3, 2]))
+                                 y: .value(measure, level))
+                            .lineStyle(StrokeStyle(lineWidth: 1.7, dash: [2, 1]))
                             .foregroundStyle(color)
                             .accessibilityHidden(true)
                     }

@@ -211,6 +211,10 @@ final class WeeklyHistoryTests: XCTestCase {
             let renderer = ImageRenderer(content: chart)
             renderer.scale = 2
             let bitmap = NSBitmapImageRep(cgImage: try XCTUnwrap(renderer.cgImage))
+            if kind == .used {
+                let fill = try XCTUnwrap(bitmap.colorAt(x: bitmap.pixelsWide / 4, y: 70)?.usingColorSpace(.sRGB))
+                XCTAssertGreaterThan(fill.redComponent - fill.greenComponent, 0.1)
+            }
             // Before the first reading, the dashed extension stays at 99% used.
             let prefix = (bitmap.pixelsWide / 4)..<(bitmap.pixelsWide / 2)
             var dashedColumns = Set<Int>(), dashedRows = Set<Int>()
