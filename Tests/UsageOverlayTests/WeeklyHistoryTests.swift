@@ -126,7 +126,7 @@ final class WeeklyHistoryTests: XCTestCase {
         history.record(Snapshot(claude: usage(12, at: later, reset: revisedReset)), now: later)
         let series = try XCTUnwrap(history.series.first)
         XCTAssertEqual(series.samples.map(\.used), [2, 3, 5, 12])
-        XCTAssertEqual(series.trendSamples.map(\.used), [0, 3, 5, 12])
+        XCTAssertEqual(series.trendSamples.map(\.used), [3, 5, 12])
     }
 
     func testCodexReadingJustBeforeWeekStartRendersAtTheBoundary() throws {
@@ -145,24 +145,24 @@ final class WeeklyHistoryTests: XCTestCase {
         XCTAssertEqual(series.samples.map(\.date), [early, later])
     }
 
-    func testDelayedFirstReadingExtendsOnlyTheTrendToTheWeekStart() {
+    func testDelayedFirstReadingKeepsTheUnobservedIntervalOutOfTheTrend() {
         let boundary = WeeklyHistory.Sample(date: start, used: 0)
         let first = WeeklyHistory.Sample(date: start.addingTimeInterval(3.5 * 3600), used: 0)
         let later = WeeklyHistory.Sample(date: first.date.addingTimeInterval(300), used: 1)
         for provider in ["Codex", "Claude"] {
             var series = WeeklyHistory.Series(provider: provider, id: "weekly", label: "Weekly",
                                               resetsAt: start.addingTimeInterval(week), samples: [first])
-            XCTAssertEqual(series.trendSamples, [boundary, first])
+            XCTAssertEqual(series.trendSamples, [first])
             series.samples.append(later)
-            XCTAssertEqual(series.trendSamples, [boundary, first, later])
+            XCTAssertEqual(series.trendSamples, [first, later])
             XCTAssertEqual(Array(series.chartSamples), [first, later])
             XCTAssertEqual(series.samples, [first, later])
 
             series.samples = [later]
-            XCTAssertEqual(series.trendSamples, [boundary, later])
+            XCTAssertEqual(series.trendSamples, [later])
             let latest = WeeklyHistory.Sample(date: later.date.addingTimeInterval(3600), used: 2)
             series.samples.append(latest)
-            XCTAssertEqual(series.trendSamples, [boundary, later, latest])
+            XCTAssertEqual(series.trendSamples, [later, latest])
             XCTAssertEqual(series.samples, [later, latest])
             series.samples = [boundary, later]
             XCTAssertEqual(series.trendSamples, [boundary, later])
@@ -176,7 +176,7 @@ final class WeeklyHistoryTests: XCTestCase {
         let exact = WeeklyHistory.Sample(date: start, used: 1)
         var series = WeeklyHistory.Series(provider: "Codex", id: "weekly", label: "Weekly",
                                          resetsAt: start.addingTimeInterval(week), samples: [older, later])
-        XCTAssertEqual(series.trendSamples, [.init(date: start, used: 0), later])
+        XCTAssertEqual(series.trendSamples, [later])
         series.samples = [nearStart, exact, later]
         XCTAssertEqual(series.trendSamples, [exact, later])
     }
@@ -211,6 +211,22 @@ final class WeeklyHistoryTests: XCTestCase {
             let renderer = ImageRenderer(content: chart)
             renderer.scale = 2
             let bitmap = NSBitmapImageRep(cgImage: try XCTUnwrap(renderer.cgImage))
+            // Before the first reading, the dashed extension stays at 99% used.
+            let prefix = (bitmap.pixelsWide / 4)..<(bitmap.pixelsWide / 2)
+            var dashedColumns = Set<Int>(), dashedRows = Set<Int>()
+            for x in prefix {
+                for y in 0..<bitmap.pixelsHigh {
+                    guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+                          color.redComponent - color.greenComponent > 0.5 else { continue }
+                    dashedColumns.insert(x)
+                    dashedRows.insert(y)
+                }
+            }
+            XCTAssertGreaterThan(dashedColumns.count, prefix.count / 3, kind.word)
+            XCTAssertLessThan(dashedColumns.count, prefix.count * 4 / 5, kind.word)
+            XCTAssertLessThanOrEqual(dashedRows.count, 5, kind.word)
+            XCTAssertTrue(dashedRows.allSatisfy { kind == .remaining ? $0 > 140 : $0 < 25 }, kind.word)
+
             var redRows = Set<Int>(), greenRows = Set<Int>()
             // The only colored mark near the center is the refill. Look across its width
             // to tolerate subpixel placement and count enough rows to exclude the endpoint dot.

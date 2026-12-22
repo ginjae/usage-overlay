@@ -22,6 +22,14 @@ struct WeeklyHistoryChart: View {
                     let trend = series.trendSamples
                     let stops = historyColorStops(trend)
                     let hasLine = trend.count > 1
+                    // Keep the unobserved interval out of the measured curve and its fill.
+                    if let first = trend.first, first.date > start, let color = stops.byDate.first?.color {
+                        RuleMark(xStart: .value("Date", start), xEnd: .value("Date", first.date),
+                                 y: .value(measure, kind.percent(used: first.used)))
+                            .lineStyle(StrokeStyle(lineWidth: 1.7, dash: [3, 2]))
+                            .foregroundStyle(color)
+                            .accessibilityHidden(true)
+                    }
                     if hasLine {
                         // On a weekly axis a refill can span less than a pixel in time.
                         // Color the stroke by its height so steep changes still cross every level.
@@ -184,18 +192,8 @@ struct WeeklyHistoryChart: View {
 }
 
 extension WeeklyHistory.Series {
-    /// The original readings remain available for storage, the endpoint and accessibility.
-    var trendSamples: [WeeklyHistory.Sample] {
-        var trend = simplifiedReadings
-        // Anchor the displayed week at reset after simplification to keep the first reading.
-        if let first = trend.first, first.date > startsAt {
-            trend.insert(.init(date: startsAt, used: 0), at: 0)
-        }
-        return trend
-    }
-
     /// Drop deviations of at most one percentage point before interpolating the display line.
-    private var simplifiedReadings: [WeeklyHistory.Sample] {
+    var trendSamples: [WeeklyHistory.Sample] {
         var samples = chartSamples
         if let first = samples.first, first.date < startsAt {
             samples[samples.startIndex] = .init(date: startsAt, used: first.used)
